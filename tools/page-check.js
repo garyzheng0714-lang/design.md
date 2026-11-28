@@ -29,8 +29,11 @@
     // auto 也行，只要它到头把滚轮交给最近一层同方向能滚的外层、那一层是 none：回弹只出在连带滚动停下的那一层（2026-11-25 FBIF-合同盖章：上下叠时页面区滚到底接着滚整页，Codex 复查提的）
     const chainsToNone = (el, can, prop) => { for (let p = el.parentElement; p; p = p.parentElement) if (can(p)) return css(p)[prop] === 'none'; return false; };
     const axisBouncy = (el, can, prop) => can(el) && css(el)[prop] !== 'none' && !(css(el)[prop] === 'auto' && chainsToNone(el, can, prop));
+    // 高度跟着内容走、自己滚不动的 iframe（排版预览）：滚轮要交给外层页面，外层是 none 就不回弹；它的 html、body 在滚不动的方向反而不能写 none（见第 29 项）
+    const frameRoot = doc !== document;
+    const rootCan = { y: doc.documentElement.scrollHeight > doc.documentElement.clientHeight + 1, x: doc.documentElement.scrollWidth > doc.documentElement.clientWidth + 1 };
     const bouncy = el => el === doc.documentElement || el === doc.body
-      ? css(el).overscrollBehaviorY !== 'none' || css(el).overscrollBehaviorX !== 'none'
+      ? (!frameRoot || rootCan.y) && css(el).overscrollBehaviorY !== 'none' || (!frameRoot || rootCan.x) && css(el).overscrollBehaviorX !== 'none'
       : axisBouncy(el, canY, 'overscrollBehaviorY') || axisBouncy(el, canX, 'overscrollBehaviorX');
     const bounce = [doc.documentElement, doc.body, ...scrollers.filter(el => !inPopup(el))].filter(bouncy);
     const popupLoose = scrollers.filter(el => inPopup(el) && bouncy(el)).length;
@@ -687,6 +690,19 @@
           while (p && p !== doc.body && !can(p)) p = p.parentElement;
           if ((p && p !== doc.body) || pageCan[axis]) traps.push(`${name(el)}（${label}）`);
         }
+      }
+      // iframe 自己滚不动（高度跟着内容走）却在 html、body 上写了 none/contain：指着 iframe 滚轮停在里面，外层页面滚不动（2026-11-29 FoodTalks-客户投稿：排版预览和发给外人的预览页都滚不动，独立复查用滚轮试出来的）
+      const host = frameRoot ? win.frameElement : null;
+      if (host) {
+        const pwin = host.ownerDocument.defaultView, pcss = el => pwin.getComputedStyle(el), proot = host.ownerDocument.documentElement;
+        const outerCan = { y: proot.scrollHeight > proot.clientHeight + 1, x: proot.scrollWidth > proot.clientWidth + 1 };
+        for (let p = host.parentElement; p; p = p.parentElement) {
+          if (/(auto|scroll)/.test(pcss(p).overflowY) && p.scrollHeight > p.clientHeight + 1) outerCan.y = true;
+          if (/(auto|scroll)/.test(pcss(p).overflowX) && p.scrollWidth > p.clientWidth + 1) outerCan.x = true;
+        }
+        for (const el of [doc.documentElement, doc.body])
+          for (const [axis, label, prop] of [['y', '上下', 'overscrollBehaviorY'], ['x', '左右', 'overscrollBehaviorX']])
+            if (css(el)[prop] !== 'auto' && !rootCan[axis] && outerCan[axis]) traps.push(`iframe 的 ${el.tagName.toLowerCase()}（${label}）`);
       }
       out.push(traps.length ? `✗ 滚轮被挡：${traps.length} 处滚动盒在滚不动的方向写了 ${'none/contain'}，指着它外层滚不动：${traps.slice(0, 4).join('，')}（overscroll-behavior 只写在它能滚的方向）` : '✓ 滚轮：没有滚动盒挡住外层滚动');
     }

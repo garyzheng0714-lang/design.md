@@ -1,0 +1,11 @@
+<!doctype html>
+<!-- page-check.js 第 1、29 项的测试页：本机起个服务打开它，跑 page-check.js。两个 iframe 高度都跟着内容走、自己滚不动，整页能滚。
+左边 iframe 的 html、body 写了 overscroll-behavior: none，指着它滚轮停在里面，要报「滚轮被挡」；右边留 auto，不该报回弹也不该报被挡。 -->
+<html lang="zh-CN"><head><meta charset="utf-8"><style>
+html,body{overscroll-behavior:none}
+body{font:14px sans-serif;margin:24px;display:flex;gap:48px;align-items:flex-start}
+iframe{width:300px;height:1600px;border:1px solid #ddd}
+</style></head><body>
+<iframe id="bad" srcdoc="<style>html,body{margin:0;overscroll-behavior:none}p{height:1500px}</style><p>html、body 写了 none</p>"></iframe>
+<iframe id="ok" srcdoc="<style>html,body{margin:0}p{height:1500px}</style><p>留 auto</p>"></iframe>
+</body></html>
