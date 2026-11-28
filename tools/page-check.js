@@ -37,6 +37,17 @@
     const popupNote = popupLoose ? `；另有 ${popupLoose} 个在 Fluid 弹层里，照组件原样 auto，不算` : '';
     out.push(bounce.length ? `✗ 回弹：${bounce.length} 处不是 overscroll-behavior: none：${bounce.slice(0, 5).map(el => `${name(el)}（${css(el).overscrollBehaviorY}）`).join('，')}${popupNote}` : `✓ 回弹：html、body 和页面里的滚动区都是 none 或连带给 none 的外层（触控板手感没实测）${popupNote}`);
 
+    // 1b. 滚动条以为超出：内容没超出，指着却露出一整条滚动条（2026-11-29 FBIF-One-Api 换密钥页：Fluid 表格先出加载占位条再出数据，Base UI 的滚动区没再量，横向一直当成超宽）。
+    // 要在下面把滚动区滚到中间之前查：一滚它就重量、标记就没了。
+    const staleBars = [];
+    for (const root of doc.querySelectorAll('[data-slot="scroll-area"]')) {
+      const vp = root.querySelector(':scope > [data-slot="scroll-area-viewport"]') ?? root.querySelector('[data-slot="scroll-area-viewport"]');
+      if (!vp || !root.checkVisibility()) continue;
+      if (root.hasAttribute('data-has-overflow-x') && vp.scrollWidth <= vp.clientWidth + 1) staleBars.push(`${name(root)} 横向`);
+      if (root.hasAttribute('data-has-overflow-y') && vp.scrollHeight <= vp.clientHeight + 1) staleBars.push(`${name(root)} 竖向`);
+    }
+    out.push(staleBars.length ? `✗ 滚动条以为超出：${staleBars.length} 处内容没超出，指着却会露出滚动条，例：${staleBars.slice(0, 3).join('，')}（Fluid 表格从加载占位换成数据时重新挂一次表格）` : '✓ 滚动条以为超出：没有');
+
     // 2. 横向溢出：整页不该横向滚；滚动区里的横向滚动列出来自己判断。
     const pageWide = doc.documentElement.scrollWidth > doc.documentElement.clientWidth + 1;
     const wide = scrollers.filter(el => el.scrollWidth > el.clientWidth + 1);
