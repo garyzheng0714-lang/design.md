@@ -426,7 +426,7 @@
     if (loose.length) out.push(`△ 同一排里带字的按钮和图标钮不一样高，人眼看是不是该一样：${loose.slice(0, 4).join('，')}`);
 
     // 13. 行尾操作平时藏着（2026-11-24 资讯订阅左栏渠道行的「＋」一直露着）：Fluid 侧栏的 SidebarMenuAction 要写 showOnHover，指着那一行才出。
-    // 真要常驻的，在检查记录里写清为什么。手机宽度（Fluid 侧栏 768 以下变抽屉）和没有指针悬停的设备照 shadcn 侧栏原版一直露着，不算。
+    // 真要常驻的，在代码注释里写清为什么。手机宽度（Fluid 侧栏 768 以下变抽屉）和没有指针悬停的设备照 shadcn 侧栏原版一直露着，不算。
     const touch = doc.documentElement.clientWidth < 768 || win.matchMedia('(hover: none)').matches;
     const resting = touch ? [] : [...doc.querySelectorAll('[data-sidebar="menu-action"]')].filter(el => visible(el) && !el.closest('[data-sidebar="menu-item"], [data-sidebar="menu-sub-item"]')?.matches(':hover, :focus-within') && Number(css(el).opacity) > 0.5 && !el.hasAttribute('data-show-on-hover'));
     out.push(touch ? '✓ 行尾操作：手机宽度，照 Fluid 原版一直露着，不查' : resting.length ? `✗ 行尾操作一直露着：${resting.length} 个，例：${resting.slice(0, 3).map(el => el.getAttribute('aria-label') || name(el)).join('，')}（侧栏写 showOnHover）` : '✓ 行尾操作：没有一直露着的');
