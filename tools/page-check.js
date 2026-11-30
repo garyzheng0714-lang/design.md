@@ -840,80 +840,142 @@
     }
 
     // 37. 滚动条一出一收改版面（2026-11-30 资讯订阅左栏：只在要滚时让行的右边让 4，渠道展开收起到一半滚动条出来，整栏连同行尾箭头横跳 4px，用户先发现的）：
-    // 要给滚动条让位就一直让着，或者照 Fluid 浮在上面。两样都查：滚动区的状态标记（Base UI 的 data-has-overflow-y 这类）一翻，里面的东西挪没挪（查时先停掉过渡，立刻看到结果）；
+    // 要给滚动条让位就一直让着，或者照 Fluid 浮在上面。两样都查：滚动区的状态标记（Base UI 的 data-has-overflow-y 这类）一翻，里面的东西横着竖着挪没挪；
     // 显示经典滚动条时（系统设置里「始终显示滚动条」），会滚的区域没写 scrollbar-gutter: stable，内容一长滚动条占位，里面的东西也挪。
+    // 同日 Codex 审查：翻标记是在真页面上改，只停这一块的过渡、同一轮里改完就还原（出错也还原）；先限量再量（能展开收起的和图标先算进去，凑够 300 个）；
+    // 能展开收起的认 aria-expanded 但不带 aria-haspopup 的（下拉菜单不算）和 details，里面有这种的挪了才是 ✗，其余换内容时一起挪，只提醒。
     {
       const FLAGS = ['data-has-overflow-x', 'data-has-overflow-y', 'data-overflow-x-start', 'data-overflow-x-end', 'data-overflow-y-start', 'data-overflow-y-end', 'data-scrolling'];
+      const DISCLOSE = '[aria-expanded]:not([aria-haspopup]), details';
+      const MARK = 'data-page-check-still';
       const hosts = [...doc.querySelectorAll('*')].filter(el => (FLAGS.some(f => el.hasAttribute(f)) || el.matches('[data-slot="scroll-area"], [data-slot="scroll-area-viewport"]')) && el.checkVisibility() && el.getBoundingClientRect().width > 0);
       const still = doc.createElement('style');
-      still.textContent = '*, *::before, *::after { transition: none !important; }';
-      doc.head.appendChild(still);
-      // 里面有能展开收起的（aria-expanded）一定要改：高度动画到一半滚动条一出一收；没有的（比如整块换内容的卡片）跟着换内容一起挪，只提醒
+      still.textContent = `[${MARK}], [${MARK}] *, [${MARK}] *::before, [${MARK}] *::after { transition: none !important; }`;
       const shifted = [], swapped = [];
-      for (const host of hosts) {
-        const kids = [...host.querySelectorAll('*')].filter(e => !e.closest('[data-slot="scroll-area-scrollbar"]') && e.getBoundingClientRect().width > 0).slice(0, 300);
-        const at = () => kids.map(e => { const r = e.getBoundingClientRect(); return [r.left, r.width]; });
-        const base = at();
-        for (const f of FLAGS) {
-          const had = host.getAttribute(f);
-          if (had === null) host.setAttribute(f, ''); else host.removeAttribute(f);
-          const now = at();
-          if (had === null) host.removeAttribute(f); else host.setAttribute(f, had);
-          let worst = 0, who = null;
-          now.forEach(([l, w], i) => { const d = Math.max(Math.abs(l - base[i][0]), Math.abs(w - base[i][1])); if (d > worst) { worst = d; who = kids[i]; } });
-          if (worst > 0.5) (host.querySelector('[aria-expanded]') ? shifted : swapped).push(`${name(host)} 的 ${f} ${had === null ? '出现' : '消失'}时，${name(who)} 挪了 ${Math.round(worst * 10) / 10}px`);
+      doc.head.appendChild(still);
+      try {
+        for (const host of hosts) {
+          const all = [...host.querySelectorAll('*')].filter(e => !e.closest('[data-slot="scroll-area-scrollbar"]'));
+          const kids = [...new Set([...all.filter(e => e.matches(`${DISCLOSE}, svg`)), ...all])].slice(0, 300);
+          const at = () => kids.map(e => { const r = e.getBoundingClientRect(); return r.width > 0 ? [r.left, r.top, r.width, r.height] : null; });
+          host.setAttribute(MARK, '');
+          try {
+            const base = at();
+            for (const f of FLAGS) {
+              const had = host.getAttribute(f);
+              let now;
+              try {
+                if (had === null) host.setAttribute(f, ''); else host.removeAttribute(f);
+                now = at();
+              } finally {
+                if (had === null) host.removeAttribute(f); else host.setAttribute(f, had);
+              }
+              let worst = 0, who = null, way = '';
+              now.forEach((b, i) => {
+                const a = base[i];
+                if (!a || !b) return;
+                const dx = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[2] - a[2])), dy = Math.max(Math.abs(b[1] - a[1]), Math.abs(b[3] - a[3]));
+                if (Math.max(dx, dy) > worst) { worst = Math.max(dx, dy); who = kids[i]; way = dx >= dy ? '横着' : '竖着'; }
+              });
+              if (worst > 0.5) (host.querySelector(DISCLOSE) ? shifted : swapped).push(`${name(host)} 的 ${f} ${had === null ? '出现' : '消失'}时，${name(who)} ${way}挪了 ${Math.round(worst * 10) / 10}px`);
+            }
+          } finally {
+            host.removeAttribute(MARK);
+          }
         }
+      } finally {
+        still.remove();
       }
-      still.remove();
       const probe = doc.createElement('div');
       probe.style.cssText = 'position:absolute;top:-999px;width:100px;height:100px;overflow:scroll';
       doc.body.appendChild(probe);
       const classic = probe.offsetWidth - probe.clientWidth > 0;
       probe.remove();
       const ungutter = classic ? [...doc.querySelectorAll('*')].filter(el => { const c = css(el); return el !== doc.documentElement && el !== doc.body && c.overflowY === 'auto' && c.scrollbarWidth !== 'none' && !c.scrollbarGutter.includes('stable') && !inPopup(el) && el.clientHeight >= 80 && el.clientWidth >= 120 && el.checkVisibility(); }) : [];
+      const growing = ungutter.filter(el => el.querySelector(DISCLOSE));
       out.push(shifted.length ? `✗ 滚动条一出一收改版面：${shifted.slice(0, 3).join('；')}（给滚动条让位就一直让着，或者照 Fluid 浮在上面）`
         : `✓ 滚动条一出一收：${hosts.length} 个滚动区的状态标记翻过，有展开收起的都没挪`);
       if (swapped.length) out.push(`△ 滚动条一出一收会挪，但里面没有展开收起，人眼看换内容时挪一下要不要紧：${swapped.slice(0, 3).join('；')}`);
-      if (ungutter.length) out.push(`✗ 经典滚动条一出就挤：${ungutter.length} 个会滚的区域没写 scrollbar-gutter: stable，例：${ungutter.slice(0, 3).map(name).join('，')}`);
+      if (growing.length) out.push(`✗ 经典滚动条一出就挤：${growing.length} 个会滚、里面能展开收起的区域没写 scrollbar-gutter: stable，例：${growing.slice(0, 3).map(name).join('，')}`);
+      if (ungutter.length > growing.length) out.push(`△ 经典滚动条：${ungutter.length - growing.length} 个会滚的区域没写 scrollbar-gutter: stable，里面不会展开收起，内容变长时才挤，例：${ungutter.filter(el => !growing.includes(el)).slice(0, 3).map(name).join('，')}`);
     }
 
     // 38. 表格列里的东西和表头字对不齐（2026-11-30 资讯订阅后台来源表：收藏、订阅、极速三列，开关比表头字往右偏 12，用户：最基本的对齐都不会做了是吗）：
-    // 每一列拿表头的字和格子里看得见的东西（字、图标、开关、选择框、头像、输入框）比，左边、中线、右边总有一样对上（差 2px 以内）才算齐。藏了字的控件常带着原来那一行的左右空白。
+    // 每一列按格子自己的对齐方向（text-align 左、中、右）拿表头的字和格子里看得见的东西（字、图标、开关、选择框、头像、输入框）比，差 2px 以内才算齐；
+    // 表头量字连同旁边的图标和排序箭头的空位（居中的列只量字），表头没字只有控件（全选框）就比中线；藏了字的控件常带着原来那一行的左右空白。
+    // 同日 Codex 审查：跨行跨列按真实的格子位置配对，表头表体拆成两张表的去下面左边对齐的那张找表体，一行也算，配不上的报没查，不报通过。
     {
-      const ink = cell => {
+      const CONTROLS = 'svg, img, input, select, textarea, [role="switch"], [role="checkbox"], [role="radio"]';
+      const boxOf = boxes => (boxes.length ? { left: Math.min(...boxes.map(b => b.left)), right: Math.max(...boxes.map(b => b.right)) } : null);
+      const textBoxes = cell => {
         const boxes = [];
         const w = doc.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
         for (let n; (n = w.nextNode());) {
           const e = n.parentElement;
-          if (!n.textContent.trim() || !e || !visible(e) || e.getBoundingClientRect().width <= 1) continue;
+          if (!n.textContent.trim() || !e || e.closest('svg') || !visible(e) || e.getBoundingClientRect().width <= 1) continue;
           const rg = doc.createRange(); rg.selectNodeContents(n);
           const r = rg.getBoundingClientRect(); if (r.width) boxes.push(r);
         }
-        for (const e of cell.querySelectorAll('svg, img, input, select, textarea, [role="switch"], [role="checkbox"], [role="radio"]')) if (visible(e) && e.getBoundingClientRect().width > 1) boxes.push(e.getBoundingClientRect());
-        return boxes.length ? { left: Math.min(...boxes.map(b => b.left)), right: Math.max(...boxes.map(b => b.right)) } : null;
+        return boxes;
       };
-      const skew = [];
-      let cols = 0;
-      for (const table of doc.querySelectorAll('table')) {
-        if (!visible(table) || (modal && !modal.contains(table))) continue;
-        const head = table.tHead?.rows[table.tHead.rows.length - 1];
-        if (!head) continue;
-        const heads = [...head.cells];
-        const body = [...table.querySelectorAll('tbody tr')].filter(r => r.cells.length === heads.length && visible(r)).slice(0, 40);
-        heads.forEach((th, i) => {
-          const h = ink(th);
-          if (!h) return;
-          const gaps = body.map(r => ink(r.cells[i])).filter(Boolean).map(c => {
-            const dl = c.left - h.left, dr = c.right - h.right, dc = (c.left + c.right - h.left - h.right) / 2;
-            return Math.min(Math.abs(dl), Math.abs(dr), Math.abs(dc)) > 2 ? dl : null;
-          });
-          if (!gaps.length) return;
-          cols++;
-          const bad = gaps.filter(g => g !== null);
-          if (bad.length >= 2 && bad.length * 2 >= gaps.length) skew.push(`「${th.textContent.trim().slice(0, 8)}」列格子里的东西比表头字${bad[0] > 0 ? '靠右' : '靠左'} ${Math.round(Math.abs(bad[0]))}px（${bad.length}/${gaps.length} 格）`);
+      const controlBoxes = cell => [...cell.querySelectorAll(CONTROLS)].filter(e => visible(e) && e.getBoundingClientRect().width > 1).map(e => e.getBoundingClientRect());
+      // 表头字旁边给排序箭头、图标留的空位（Fluid 表头字后面固定留 14px 的箭头格，没排序时是空的）：右对齐的列，数字对的是这格的右边；只认紧挨着字（8px 内、同一行）的，拖宽度的把手这类不算
+      const slotBoxes = th => [...th.querySelectorAll('[aria-hidden="true"], svg')].map(e => e.getBoundingClientRect()).filter(r => r.width > 1 && r.width <= 24 && r.height <= 24);
+      const side = cell => { const a = css(cell).textAlign; return a === 'right' || a === 'end' || a === '-webkit-right' ? 'right' : a === 'center' || a === '-webkit-center' ? 'center' : 'left'; };
+      // 每行每一列是哪一格（跨行、跨列都摊开）
+      const grid = rows => {
+        const g = [];
+        rows.forEach((r, y) => {
+          g[y] ??= [];
+          let x = 0;
+          for (const c of r.cells) {
+            while (g[y][x]) x++;
+            for (let dy = 0; dy < (c.rowSpan || 1); dy++) for (let dx = 0; dx < (c.colSpan || 1); dx++) (g[y + dy] ??= [])[x + dx] = c;
+            x += c.colSpan || 1;
+          }
         });
+        return g;
+      };
+      const tables = [...doc.querySelectorAll('table')].filter(t => visible(t) && !(modal && !modal.contains(t)));
+      const bodyRows = t => [...t.querySelectorAll('tbody tr')].filter(visible);
+      const skew = [];
+      let cols = 0, blind = 0;
+      for (const table of tables) {
+        const headRows = [...(table.tHead?.rows ?? [])];
+        if (!headRows.length) continue;
+        let rows = bodyRows(table);
+        if (!rows.length) {
+          const hr = table.getBoundingClientRect();
+          const twin = tables.find(t => t !== table && !t.tHead?.rows.length && bodyRows(t).length && Math.abs(t.getBoundingClientRect().left - hr.left) <= 2 && t.getBoundingClientRect().top >= hr.bottom - 2);
+          rows = twin ? bodyRows(twin) : [];
+        }
+        const heads = grid(headRows).at(-1) ?? [];
+        const body = grid(rows.slice(0, 40));
+        let checked = 0;
+        heads.forEach((th, x) => {
+          if (!th || (th.colSpan || 1) > 1 || heads.indexOf(th) !== x) return;
+          const cells = [...new Set(body.map(r => r[x]))].filter(c => c && (c.colSpan || 1) === 1);
+          const words = textBoxes(th), ht = boxOf(words), hs = ht && boxOf([...words, ...slotBoxes(th).filter(r => r.left - ht.right <= 8 && ht.left - r.right <= 8 && r.bottom > words[0].top && r.top < words[0].bottom)]), hc = ht ? null : boxOf(controlBoxes(th));
+          if (!ht && !hc) return;
+          const gaps = cells.map(c => {
+            const b = boxOf([...textBoxes(c), ...controlBoxes(c)]);
+            if (!b) return undefined;
+            const way = hc ? 'center' : side(c), h = hc ?? (way === 'center' ? ht : hs);
+            const d = way === 'right' ? b.right - h.right : way === 'center' ? (b.left + b.right - h.left - h.right) / 2 : b.left - h.left;
+            return Math.abs(d) > 2 ? d : null;
+          }).filter(g => g !== undefined);
+          if (!gaps.length) return;
+          checked++;
+          const bad = gaps.filter(g => g !== null);
+          if (bad.length && bad.length * 2 >= gaps.length) skew.push(`「${th.textContent.trim().slice(0, 8) || '没字的列'}」列格子里的东西比表头${bad[0] > 0 ? '靠右' : '靠左'} ${Math.round(Math.abs(bad[0]))}px（${bad.length}/${gaps.length} 格）`);
+        });
+        cols += checked;
+        if (!checked) blind++;
       }
-      out.push(skew.length ? `✗ 表格列和表头对不齐：${skew.slice(0, 4).join('，')}（格子里的控件去掉多余的左右空白，或表头跟着同样对齐）` : `✓ 表格列：${cols} 列格子里的东西都和表头字对齐`);
+      if (skew.length) out.push(`✗ 表格列和表头对不齐：${skew.slice(0, 4).join('，')}（格子里的控件去掉多余的左右空白，或表头跟着同样对齐）`);
+      else if (cols) out.push(`✓ 表格列：${cols} 列格子里的东西都和表头对齐`);
+      if (blind) out.push(`△ 表格列：${blind} 张带表头的表没查成（找不到表体或没有能比的列），人眼看一下`);
+      if (!tables.some(t => t.tHead?.rows.length)) out.push('– 表格列：这页没有带表头的表格，没查');
     }
   }
   return out.join('\n');

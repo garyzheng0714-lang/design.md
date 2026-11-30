@@ -1,0 +1,45 @@
+<!doctype html>
+<!-- page-check.js 第 37 项（滚动条一出一收改版面）和第 38 项（表格列和表头对不齐）的测试页（2026-11-30，Codex 审查列的漏报误报）。
+     打开 ?case=bad，两项都要报 ✗：
+       37：滚动区有了滚动条，里面能展开的那行往下挪 4px（旧版只量左右，漏了）；
+       38：表头、表体拆成两张表，开关一列比表头往右偏 12（旧版报「0 列都对齐」）；只有一行的表，开关偏 12（旧版一行不报）；
+           开关一列该左对齐，偏了 22，右边碰巧和表头四个字的右边重合（旧版只要左、中、右有一样对上就算齐）。
+     打开 ?case=good，两项都不该报 ✗：
+       37：只有下拉菜单按钮（aria-haspopup）的滚动区，有了滚动条往左让 4，只给 △（旧版报 ✗）；
+       38：右对齐的数字列，表头字后面带排序箭头、或像 Fluid 那样给箭头留着空位，数字对的是箭头那格的右边；全选框那列表头没字、比中线；两行表头带跨行跨列，按真实位置配对；拆成两张表、各列都齐。 -->
+<html lang="zh-CN"><head><meta charset="utf-8"><style>
+body{font:14px/20px sans-serif;margin:24px;background:#fff;color:#111}
+table{border-collapse:separate;border-spacing:0;width:420px;margin:12px 0;table-layout:fixed}
+th,td{padding:8px 12px;text-align:left;font-weight:400;border-bottom:1px solid #eee}
+.r{text-align:right}.c{text-align:center}
+.sw{display:inline-block;width:34px;height:20px;border-radius:10px;background:#2383E2;vertical-align:middle}
+.pad{padding-left:12px}.pad22{padding-left:22px}
+.arrow{width:12px;height:12px;margin-left:4px;vertical-align:middle}
+.box{display:inline-block;width:16px;height:16px;border-radius:4px;background:#2383E2;vertical-align:middle}
+.scroll{box-sizing:border-box;width:240px;height:120px;overflow:hidden;border:1px solid #eee;margin:12px 0}
+.down[data-has-overflow-y] .row{margin-top:4px}
+.side[data-has-overflow-y]{padding-right:4px}
+.row{display:block;height:28px}
+</style></head><body>
+<div id="root"></div>
+<script>
+const sw = (cls = '') => `<span class="${cls}"><span class="sw" role="switch" aria-checked="true"></span></span>`;
+const bad = `
+  <div class="scroll down" data-slot="scroll-area-viewport" data-has-overflow-y=""><button class="row" aria-expanded="false">资讯网站</button><span class="row">FoodTalks</span></div>
+  <table><thead><tr><th>来源</th><th>订阅</th></tr></thead></table>
+  <table><tbody><tr><td>界面新闻</td><td>${sw('pad')}</td></tr><tr><td>FoodTalks</td><td>${sw('pad')}</td></tr></tbody></table>
+  <table><thead><tr><th>来源</th><th>极速</th></tr></thead><tbody><tr><td>界面新闻</td><td>${sw('pad')}</td></tr></tbody></table>
+  <table><thead><tr><th>来源</th><th>订阅开关</th></tr></thead><tbody><tr><td>界面新闻</td><td>${sw('pad22')}</td></tr><tr><td>联商网</td><td>${sw('pad22')}</td></tr></tbody></table>`;
+const good = `
+  <div class="scroll side" data-slot="scroll-area-viewport" data-has-overflow-y=""><button class="row" aria-haspopup="menu" aria-expanded="false">排序</button><span class="row">FoodTalks</span></div>
+  <table><thead><tr><th>来源</th><th class="r">篇数<svg class="arrow" viewBox="0 0 12 12"><path d="M6 2v8M3 7l3 3 3-3" stroke="#888" fill="none"/></svg></th><th class="r">私订<span class="arrow" aria-hidden="true" style="display:inline-block"></span></th></tr></thead>
+    <tbody><tr><td>界面新闻</td><td class="r">128</td><td class="r">3</td></tr><tr><td>联商网</td><td class="r">7</td><td class="r">12</td></tr></tbody></table>
+  <table><thead><tr><th class="c" style="width:40px"><span class="box" role="checkbox"></span></th><th>来源</th></tr></thead>
+    <tbody><tr><td class="c"><span class="box" role="checkbox"></span></td><td>界面新闻</td></tr><tr><td class="c"><span class="box" role="checkbox"></span></td><td>联商网</td></tr></tbody></table>
+  <table><thead><tr><th rowspan="2">来源</th><th colspan="2">订阅</th></tr><tr><th>公共池</th><th class="r">篇数</th></tr></thead>
+    <tbody><tr><td>界面新闻</td><td>${sw()}</td><td class="r">128</td></tr><tr><td>联商网</td><td>${sw()}</td><td class="r">7</td></tr></tbody></table>
+  <table><thead><tr><th>来源</th><th>订阅</th></tr></thead></table>
+  <table><tbody><tr><td>界面新闻</td><td>${sw()}</td></tr><tr><td>FoodTalks</td><td>${sw()}</td></tr></tbody></table>`;
+document.getElementById('root').innerHTML = new URLSearchParams(location.search).get('case') === 'bad' ? bad : good;
+</script>
+</body></html>
