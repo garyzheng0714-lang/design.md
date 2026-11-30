@@ -838,6 +838,44 @@
       }
       out.push(talky.length ? `✗ 字太口语：${new Set(talky).size} 处，例：${[...new Set(talky)].slice(0, 5).join('，')}（状态写 已X、待X，空状态写 暂无X，按钮写动作；不写整句）` : '✓ 口语：按钮、状态和空状态的短字都是书面写法');
     }
+
+    // 37. 滚动条一出一收改版面（2026-11-30 资讯订阅左栏：只在要滚时让行的右边让 4，渠道展开收起到一半滚动条出来，整栏连同行尾箭头横跳 4px，用户先发现的）：
+    // 要给滚动条让位就一直让着，或者照 Fluid 浮在上面。两样都查：滚动区的状态标记（Base UI 的 data-has-overflow-y 这类）一翻，里面的东西挪没挪（查时先停掉过渡，立刻看到结果）；
+    // 显示经典滚动条时（系统设置里「始终显示滚动条」），会滚的区域没写 scrollbar-gutter: stable，内容一长滚动条占位，里面的东西也挪。
+    {
+      const FLAGS = ['data-has-overflow-x', 'data-has-overflow-y', 'data-overflow-x-start', 'data-overflow-x-end', 'data-overflow-y-start', 'data-overflow-y-end', 'data-scrolling'];
+      const hosts = [...doc.querySelectorAll('*')].filter(el => (FLAGS.some(f => el.hasAttribute(f)) || el.matches('[data-slot="scroll-area"], [data-slot="scroll-area-viewport"]')) && el.checkVisibility() && el.getBoundingClientRect().width > 0);
+      const still = doc.createElement('style');
+      still.textContent = '*, *::before, *::after { transition: none !important; }';
+      doc.head.appendChild(still);
+      // 里面有能展开收起的（aria-expanded）一定要改：高度动画到一半滚动条一出一收；没有的（比如整块换内容的卡片）跟着换内容一起挪，只提醒
+      const shifted = [], swapped = [];
+      for (const host of hosts) {
+        const kids = [...host.querySelectorAll('*')].filter(e => !e.closest('[data-slot="scroll-area-scrollbar"]') && e.getBoundingClientRect().width > 0).slice(0, 300);
+        const at = () => kids.map(e => { const r = e.getBoundingClientRect(); return [r.left, r.width]; });
+        const base = at();
+        for (const f of FLAGS) {
+          const had = host.getAttribute(f);
+          if (had === null) host.setAttribute(f, ''); else host.removeAttribute(f);
+          const now = at();
+          if (had === null) host.removeAttribute(f); else host.setAttribute(f, had);
+          let worst = 0, who = null;
+          now.forEach(([l, w], i) => { const d = Math.max(Math.abs(l - base[i][0]), Math.abs(w - base[i][1])); if (d > worst) { worst = d; who = kids[i]; } });
+          if (worst > 0.5) (host.querySelector('[aria-expanded]') ? shifted : swapped).push(`${name(host)} 的 ${f} ${had === null ? '出现' : '消失'}时，${name(who)} 挪了 ${Math.round(worst * 10) / 10}px`);
+        }
+      }
+      still.remove();
+      const probe = doc.createElement('div');
+      probe.style.cssText = 'position:absolute;top:-999px;width:100px;height:100px;overflow:scroll';
+      doc.body.appendChild(probe);
+      const classic = probe.offsetWidth - probe.clientWidth > 0;
+      probe.remove();
+      const ungutter = classic ? [...doc.querySelectorAll('*')].filter(el => { const c = css(el); return el !== doc.documentElement && el !== doc.body && c.overflowY === 'auto' && c.scrollbarWidth !== 'none' && !c.scrollbarGutter.includes('stable') && !inPopup(el) && el.clientHeight >= 80 && el.clientWidth >= 120 && el.checkVisibility(); }) : [];
+      out.push(shifted.length ? `✗ 滚动条一出一收改版面：${shifted.slice(0, 3).join('；')}（给滚动条让位就一直让着，或者照 Fluid 浮在上面）`
+        : `✓ 滚动条一出一收：${hosts.length} 个滚动区的状态标记翻过，有展开收起的都没挪`);
+      if (swapped.length) out.push(`△ 滚动条一出一收会挪，但里面没有展开收起，人眼看换内容时挪一下要不要紧：${swapped.slice(0, 3).join('；')}`);
+      if (ungutter.length) out.push(`✗ 经典滚动条一出就挤：${ungutter.length} 个会滚的区域没写 scrollbar-gutter: stable，例：${ungutter.slice(0, 3).map(name).join('，')}`);
+    }
   }
   return out.join('\n');
 })();
