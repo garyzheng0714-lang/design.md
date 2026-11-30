@@ -876,6 +876,45 @@
       if (swapped.length) out.push(`△ 滚动条一出一收会挪，但里面没有展开收起，人眼看换内容时挪一下要不要紧：${swapped.slice(0, 3).join('；')}`);
       if (ungutter.length) out.push(`✗ 经典滚动条一出就挤：${ungutter.length} 个会滚的区域没写 scrollbar-gutter: stable，例：${ungutter.slice(0, 3).map(name).join('，')}`);
     }
+
+    // 38. 表格列里的东西和表头字对不齐（2026-11-30 资讯订阅后台来源表：收藏、订阅、极速三列，开关比表头字往右偏 12，用户：最基本的对齐都不会做了是吗）：
+    // 每一列拿表头的字和格子里看得见的东西（字、图标、开关、选择框、头像、输入框）比，左边、中线、右边总有一样对上（差 2px 以内）才算齐。藏了字的控件常带着原来那一行的左右空白。
+    {
+      const ink = cell => {
+        const boxes = [];
+        const w = doc.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+        for (let n; (n = w.nextNode());) {
+          const e = n.parentElement;
+          if (!n.textContent.trim() || !e || !visible(e) || e.getBoundingClientRect().width <= 1) continue;
+          const rg = doc.createRange(); rg.selectNodeContents(n);
+          const r = rg.getBoundingClientRect(); if (r.width) boxes.push(r);
+        }
+        for (const e of cell.querySelectorAll('svg, img, input, select, textarea, [role="switch"], [role="checkbox"], [role="radio"]')) if (visible(e) && e.getBoundingClientRect().width > 1) boxes.push(e.getBoundingClientRect());
+        return boxes.length ? { left: Math.min(...boxes.map(b => b.left)), right: Math.max(...boxes.map(b => b.right)) } : null;
+      };
+      const skew = [];
+      let cols = 0;
+      for (const table of doc.querySelectorAll('table')) {
+        if (!visible(table) || (modal && !modal.contains(table))) continue;
+        const head = table.tHead?.rows[table.tHead.rows.length - 1];
+        if (!head) continue;
+        const heads = [...head.cells];
+        const body = [...table.querySelectorAll('tbody tr')].filter(r => r.cells.length === heads.length && visible(r)).slice(0, 40);
+        heads.forEach((th, i) => {
+          const h = ink(th);
+          if (!h) return;
+          const gaps = body.map(r => ink(r.cells[i])).filter(Boolean).map(c => {
+            const dl = c.left - h.left, dr = c.right - h.right, dc = (c.left + c.right - h.left - h.right) / 2;
+            return Math.min(Math.abs(dl), Math.abs(dr), Math.abs(dc)) > 2 ? dl : null;
+          });
+          if (!gaps.length) return;
+          cols++;
+          const bad = gaps.filter(g => g !== null);
+          if (bad.length >= 2 && bad.length * 2 >= gaps.length) skew.push(`「${th.textContent.trim().slice(0, 8)}」列格子里的东西比表头字${bad[0] > 0 ? '靠右' : '靠左'} ${Math.round(Math.abs(bad[0]))}px（${bad.length}/${gaps.length} 格）`);
+        });
+      }
+      out.push(skew.length ? `✗ 表格列和表头对不齐：${skew.slice(0, 4).join('，')}（格子里的控件去掉多余的左右空白，或表头跟着同样对齐）` : `✓ 表格列：${cols} 列格子里的东西都和表头字对齐`);
+    }
   }
   return out.join('\n');
 })();
