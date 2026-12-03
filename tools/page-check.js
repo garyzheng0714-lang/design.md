@@ -414,7 +414,8 @@
     }
     const uneven = [], loose = [];
     for (const b of bands) {
-      const icons = b.items.filter(el => el.querySelector('svg') && !label(el));
+      // 分段切换里的一格（role=tab、role=radio）大小跟着外框走，不和旁边单个的图标钮比（2026-12-03 FoodTalks-客户投稿：顶栏的编辑、电脑预览、手机预览三格 28，被拿去和 36 的收起侧栏比）
+      const icons = b.items.filter(el => el.querySelector('svg') && !label(el) && !el.matches('[role="tab"], [role="radio"]'));
       if (icons.length < 2) continue;
       const hs = new Set(icons.map(el => Math.round(el.getBoundingClientRect().height)));
       const gs = new Set(icons.map(el => Math.round(el.querySelector('svg').getBoundingClientRect().width)));
@@ -976,6 +977,99 @@
       else if (cols) out.push(`✓ 表格列：${cols} 列格子里的东西都和表头对齐`);
       if (blind) out.push(`△ 表格列：${blind} 张带表头的表没查成（找不到表体或没有能比的列），人眼看一下`);
       if (!tables.some(t => t.tHead?.rows.length)) out.push('– 表格列：这页没有带表头的表格，没查');
+    }
+
+    // 39. 输入框拿到焦点，圆角把光标和第一个字切掉（2026-12-03 FoodTalks-客户投稿 同事试用：「这里你的圆弧形把光标挡住了」「字也会被挡住」。
+    // 全站给拿到焦点的东西加了 8px 圆角，标题框没有内边距、字又大，一圆就把左上角的光标和第一个字切了）。
+    // 每个看得见的输入框真拿一次焦点再量：圆角在第一行字顶那个高度往里切多宽，比字的起点还靠里就算。量完把焦点还回去。
+    {
+      const fields = [...doc.querySelectorAll('textarea, input:not([type]), input[type="text"], input[type="search"], input[type="url"], input[type="email"], input[type="tel"], input[type="number"], input[type="password"]')].filter(el => visible(el) && !el.disabled);
+      const before = doc.activeElement, cut = [];
+      for (const el of fields) {
+        el.focus({ preventScroll: true });
+        const c = css(el), r = parseFloat(c.borderTopLeftRadius) || 0;
+        if (!r) continue;
+        const fs = parseFloat(c.fontSize), lh = parseFloat(c.lineHeight) || fs * 1.2;
+        const x = (parseFloat(c.borderLeftWidth) || 0) + (parseFloat(c.paddingLeft) || 0);
+        const y = (parseFloat(c.borderTopWidth) || 0) + (parseFloat(c.paddingTop) || 0) + Math.max(0, (lh - fs) / 2);
+        const eaten = y >= r ? 0 : r - Math.sqrt(r * r - (r - y) * (r - y));
+        if (x < eaten - 0.5) cut.push(`「${el.getAttribute('aria-label') || el.placeholder || name(el)}」圆角 ${r}，字从 ${Math.round(x)}px 起，角上切进 ${eaten.toFixed(1)}px`);
+      }
+      if (before && before !== doc.body && before.focus) before.focus({ preventScroll: true }); else if (doc.activeElement && doc.activeElement !== doc.body) doc.activeElement.blur();
+      if (cut.length) out.push(`✗ 输入框圆角切字：${cut.length} 处，例：${cut.slice(0, 3).join('；')}（没有内边距的框不吃全站的焦点圆角，或给它留出内边距）`);
+      else if (fields.length) out.push(`✓ 输入框圆角：${fields.length} 个输入框拿到焦点时，圆角都没切到第一个字`);
+      else out.push('– 输入框圆角：这页没有看得见的输入框，没查');
+    }
+
+    // 40. 只有图标的按钮指上去要说人话（2026-12-03 同事试用：「鼠标悬停应该有文字提示，现在不知道是干啥的」，工具条一排图标一个都指不出字）。
+    // 没有名字（aria-label、title、藏着的字都没有）直接算；有名字的，没写 title 就真指一下，等提示框出来。最多指 30 个，其余的说没查。
+    {
+      const iconOnly = [...doc.querySelectorAll('button, [role="button"], [role="tab"], a[href]')].filter(el => visible(el) && !label(el) && el.querySelector('svg, img, i'));
+      const nameless = iconOnly.filter(el => !(el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('aria-labelledby') || el.textContent.trim()));
+      // 提示框认三种：写了 role=tooltip 的、data-slot 带 tooltip 的、挂在弹层容器里的（Fluid 的提示框两样都不写，只在 data-base-ui-portal 里多出一块有字的；2026-12-03 在 FoodTalks-客户投稿 真页面上 12 个有提示的按钮全被报成没提示）
+      const tips = () => [...new Set([document, doc])].flatMap(d => [...d.querySelectorAll('[role="tooltip"], [data-slot*="tooltip"], [data-base-ui-portal] *, [data-radix-popper-content-wrapper] *')]).filter(t => !t.children.length && t.checkVisibility() && t.textContent.trim());
+      const fire = (el, types, x, y) => types.forEach(type => el.dispatchEvent(new (type.startsWith('pointer') ? win.PointerEvent : win.MouseEvent)(type, { bubbles: !/enter|leave/.test(type), cancelable: true, composed: true, clientX: x, clientY: y, view: win, pointerType: 'mouse' })));
+      // 指的是按钮正中最上面那一层（提示的触发点可能是铺在按钮里的一层垫子），进、出的事件从按钮到那一层挨个给
+      const pathTo = (el, x, y) => { const deep = doc.elementFromPoint(x, y), path = []; for (let p = deep && el.contains(deep) ? deep : el; p; p = p.parentElement) { path.push(p); if (p === el) break; } return path; };
+      const silent = [];
+      const toHover = iconOnly.filter(el => !nameless.includes(el) && !el.getAttribute('title') && !el.disabled).slice(0, 30);
+      for (const el of toHover) {
+        const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, had = tips().length;
+        const path = pathTo(el, x, y), top = path[0], down = [...path].reverse();
+        fire(top, ['pointerover'], x, y); down.forEach(p => fire(p, ['pointerenter'], x, y));
+        fire(top, ['mouseover'], x, y); down.forEach(p => fire(p, ['mouseenter'], x, y));
+        fire(top, ['pointermove', 'mousemove'], x, y);
+        let shown = false;
+        for (let i = 0; i < 12 && !shown; i++) { await new Promise(r2 => setTimeout(r2, 100)); shown = tips().length > had || path.some(p => p.hasAttribute('data-popup-open')); }
+        fire(top, ['pointerout'], x, y); path.forEach(p => fire(p, ['pointerleave'], x, y));
+        fire(top, ['mouseout'], x, y); path.forEach(p => fire(p, ['mouseleave'], x, y));
+        if (!shown) silent.push(`「${el.getAttribute('aria-label') || el.textContent.trim()}」`);
+        for (let i = 0; i < 10 && tips().length > had; i++) await new Promise(r2 => setTimeout(r2, 60));
+      }
+      const rest = iconOnly.length - nameless.length - toHover.length - iconOnly.filter(el => !nameless.includes(el) && el.getAttribute('title')).length;
+      if (nameless.length) out.push(`✗ 图标按钮没有名字：${nameless.length} 个只有图标的按钮连名字都没有，例：${nameless.slice(0, 3).map(name).join('，')}`);
+      if (silent.length) out.push(`✗ 图标按钮指上去没提示：${silent.length} 个，例：${silent.slice(0, 5).join('，')}（用组件库的提示框，指上去写它是干什么的；脚本是模拟指的，报了先真指一下确认）`);
+      if (!nameless.length && !silent.length) out.push(iconOnly.length ? `✓ 图标按钮：${iconOnly.length} 个只有图标的按钮都有名字，指上去有提示${rest > 0 ? `（另有 ${rest} 个没指）` : ''}` : '– 图标按钮：这页没有只有图标的按钮，没查');
+    }
+
+    // 41. 中文界面里夹着英文（2026-12-03 同事试用：侧栏按钮指上去写 Toggle Sidebar；同日自查又翻出 Open user menu、Close、Sidebar）。
+    // 页面语言写的是中文才查。看得见的字、藏给读屏的字、aria-label、title、placeholder、alt 里整段是普通英文词句的算；FoodTalks、FBIF、PDF 这类专名不算；输入框里的字、正文不看。
+    if (/^zh/i.test(doc.documentElement.lang || document.documentElement.lang)) {
+      const EN = /^[A-Za-z][a-z]{1,}(?:[ -][A-Za-z]?[a-z]+)*[.!?…]?$/;
+      const SKIP = 'input, textarea, [contenteditable="true"], article, .prose, .typeset, [data-user-text], code, pre, kbd, svg, script, style';
+      const found = new Set();
+      for (const el of all) {
+        if (el.closest(SKIP) && !el.matches('input, textarea')) continue;
+        if (!visible(el)) continue;
+        for (const a of ['aria-label', 'title', 'placeholder', 'alt']) { const v = el.getAttribute(a)?.trim(); if (v && v.length >= 3 && EN.test(v)) found.add(`${a}="${v}"`); }
+      }
+      const w = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+      for (let n; (n = w.nextNode());) {
+        const e = n.parentElement, t = n.textContent.trim();
+        if (!e || t.length < 3 || !EN.test(t) || e.closest(SKIP) || !visible(e)) continue;
+        found.add(`「${t}」`);
+      }
+      out.push(found.size ? `✗ 中文界面里的英文：${found.size} 处，例：${[...found].slice(0, 6).join('，')}（换成中文；写死在组件里的报给组件库）` : '✓ 英文：看得见的字、读屏的字和提示里没有落下的英文');
+    } else out.push('– 英文：页面语言没写成中文（html lang），没查');
+
+    // 42. 占位字和真字叠在一起（2026-12-03 同事试用：贴来的图片说明和「图片说明」占位字重叠。占位字靠样式猜空不空，说明后面带个换行就猜错了）。
+    // 能打字的地方，已经有字了，那一块上还挂着一条不占地方的占位字（::before、::after 写了字、绝对定位或浮动）就算。
+    {
+      const overlap = [];
+      for (const el of all) {
+        if (!(el.isContentEditable || el.closest('[contenteditable="true"]')) || !visible(el) || !el.textContent.replace(/[\s​﻿]/g, '')) continue;
+        for (const pseudo of ['::before', '::after']) {
+          const p = win.getComputedStyle(el, pseudo);
+          let text = p.content;
+          if (!text || text === 'none' || text === 'normal') continue;
+          const attr = /^attr\(([^)]+)\)/.exec(text);
+          text = attr ? el.getAttribute(attr[1].trim()) ?? '' : text.replace(/^["']|["']$/g, '');
+          if (text.trim().length < 2 || p.display === 'none' || p.visibility === 'hidden' || +p.opacity === 0) continue;
+          if (p.position !== 'absolute' && p.float === 'none') continue;
+          overlap.push(`${name(el)} 上的「${text.trim()}」`);
+        }
+      }
+      out.push(overlap.length ? `✗ 占位字叠在字上：${overlap.length} 处，例：${overlap.slice(0, 3).join('，')}（空不空用程序打记号，不靠样式猜）` : '✓ 占位字：能打字的地方有了字，占位字都收起来了');
     }
   }
   return out.join('\n');

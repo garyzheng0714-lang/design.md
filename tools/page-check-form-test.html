@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- page-check.js 第 39-42 项的测试页（2026-12-03，FoodTalks-客户投稿 同事试用挑出来的四类）。
+     打开 ?case=bad：没有内边距的大字标题框吃了全站 8px 焦点圆角（第 39 项）；只有图标、指上去什么都不出的「加粗」和连名字都没有的按钮（第 40 项）；
+     aria-label 写 Toggle Sidebar、藏给读屏的 Close、看得见的 Open user menu（第 41 项）；已经有字的图片说明上还叠着占位字（第 42 项）。四项都要报 ✗。
+     打开 ?case=good：标题框不吃圆角、普通输入框有内边距；图标按钮一个写了 title、一个指上去出提示框；名字都是中文，FoodTalks、FBIF 这种专名不算英文；
+     图片说明空着才出占位字。四项都不该报。 -->
+<html lang="zh-CN"><head><meta charset="utf-8"><style>
+body{font:14px sans-serif;margin:24px;background:#fff;color:#111}
+:focus-visible{outline:1px solid #6B97FF;outline-offset:2px;border-radius:8px}
+textarea.title{font-size:30px;line-height:36px;font-weight:700;width:480px;border:0;padding:0;resize:none;outline:none;background:transparent;display:block}
+textarea.title.flat{border-radius:0}
+input.field{height:32px;padding:0 12px;border:1px solid #ddd;border-radius:8px}
+button{font:inherit;border:0;border-radius:8px;margin:4px;cursor:pointer;background:rgba(0,0,0,.06);width:32px;height:32px;padding:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+figure{margin:16px 0;width:320px}
+figcaption{position:relative;min-height:20px;font-size:13px;color:#666;text-align:center;outline:none}
+figcaption.guess::before{content:"图片说明";position:absolute;left:0;right:0;color:#bbb;pointer-events:none}
+figcaption[data-empty]::before{content:"图片说明";position:absolute;left:0;right:0;color:#bbb;pointer-events:none}
+[role=tooltip]{position:fixed;background:#111;color:#fff;font-size:12px;padding:4px 8px;border-radius:6px}
+</style></head><body>
+<div id="root"></div>
+<script>
+const icon = '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 3h10v10H3z" fill="none" stroke="#111"/></svg>';
+const bad = `
+  <textarea class="title" rows="1" aria-label="标题" placeholder="标题">三得利用两年时间开发了一款绿饮</textarea>
+  <p><button aria-label="加粗">${icon}</button><button>${icon}</button><button aria-label="Toggle Sidebar" title="Toggle Sidebar">${icon}</button></p>
+  <p><button style="width:auto;padding:0 12px">关闭窗口<span class="sr">Close</span></button><span>Open user menu</span></p>
+  <figure><div style="height:80px;background:#dbe7f5"></div><figcaption class="guess" contenteditable="true">图片来源：三得利<br></figcaption></figure>`;
+const good = `
+  <textarea class="title flat" rows="1" aria-label="标题" placeholder="标题">三得利用两年时间开发了一款绿饮</textarea>
+  <p><input class="field" aria-label="摘要" placeholder="选填" value="一句摘要"></p>
+  <p><button aria-label="加粗" title="加粗">${icon}</button><button aria-label="斜体" data-tip="斜体">${icon}</button></p>
+  <p><span>FoodTalks</span> <span>FBIF</span> <span>PDF</span> <button style="width:auto;padding:0 12px">关闭窗口<span class="sr">关闭</span></button></p>
+  <figure><div style="height:80px;background:#dbe7f5"></div><figcaption contenteditable="true">图片来源：三得利<br></figcaption></figure>
+  <figure><div style="height:80px;background:#dbe7f5"></div><figcaption contenteditable="true" data-empty></figcaption></figure>`;
+document.getElementById('root').innerHTML = new URLSearchParams(location.search).get('case') === 'good' ? good : bad;
+// 指上去出提示框的那种按钮（组件库的提示框也是指上去才往页面里加一块 role=tooltip）
+for (const b of document.querySelectorAll('[data-tip]')) {
+  let tip;
+  b.addEventListener('mouseenter', () => { tip = Object.assign(document.createElement('div'), { textContent: b.dataset.tip }); tip.setAttribute('role', 'tooltip'); document.body.appendChild(tip); });
+  b.addEventListener('mouseleave', () => { tip?.remove(); tip = null; });
+}
+</script></body></html>
