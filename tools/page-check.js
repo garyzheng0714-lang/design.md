@@ -719,13 +719,35 @@
       const clear = c => c === 'transparent' || /rgba?\([^)]*,\s*0\)$/.test(c) || /\/\s*0\)$/.test(c);
       const shows = el => { const r = el.getBoundingClientRect(); return r.width > 2 && r.height > 2 && el.checkVisibility(); };
       const textOf = b => { let t = ''; const w = doc.createTreeWalker(b, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) if (n.textContent.trim() && shows(n.parentElement) && css(n.parentElement).opacity !== '0') t += n.textContent.trim(); return t; };
+      const bordered = e => { const s = css(e); return ['Top', 'Right', 'Bottom', 'Left'].every(k => parseFloat(s[`border${k}Width`]) > 0 && s[`border${k}Style`] !== 'none' && !clear(s[`border${k}Color`])); };
       // 底色铺在紧裹着按钮、和它一样大的外层也算（2026-11-25 FoodTalks-资讯订阅：Fluid DatePicker 只有 outline 和 ghost，日期按钮的灰底铺在它外面那层，被报成没底色）；比按钮大的外层（一整条灰底工具栏）不算
       // 几颗按钮并成一颗胶囊、共用外面一层底色（日期和它的「×」）也算：那层里只有按钮、正好裹着它们不留边；一整条灰底工具栏有内边距或别的字，照样不算（2026-11-25 FoodTalks-资讯订阅 栏头日期并成一颗后被报没底色）
       const same = (q, r) => Math.abs(q.left - r.left) <= 1 && Math.abs(q.top - r.top) <= 1 && Math.abs(q.right - r.right) <= 1 && Math.abs(q.bottom - r.bottom) <= 1;
       const group = p => { const kids = [...p.children].filter(shows); if (kids.length < 2 || !kids.every(k => k.matches('button, [role="button"]') || (k.querySelector('button, [role="button"]') && !textOf(k).replace(textOf(k.querySelector('button, [role="button"]')), '')))) return false; const u = kids.map(k => k.getBoundingClientRect()); return same(p.getBoundingClientRect(), { left: Math.min(...u.map(r => r.left)), top: Math.min(...u.map(r => r.top)), right: Math.max(...u.map(r => r.right)), bottom: Math.max(...u.map(r => r.bottom)) }); };
       const wraps = b => { const r = b.getBoundingClientRect(), up = []; for (let p = b.parentElement; p && p !== doc.body; p = p.parentElement) { if (!same(p.getBoundingClientRect(), r)) { if (group(p)) up.push(p); break; } up.push(p); } return up; };
-      // 链接样子的（Fluid 卡片按钮、shadcn 按钮的 link 款：字下面留了下划线位置，指着出下划线）是链接，不查底色（2026-11-25 FoodTalks-资讯订阅：卡片上能点进来源的来源名被报成没底色）
-      const linky = b => css(b).textDecorationLine.includes('underline') || !['auto', '0px'].includes(css(b).textUnderlineOffset);
+      const ACTION_VERB = /(?:上传|下载|打印|新建|新增|添加|创建|编辑|修改|提交|保存|确认|确定|完成|删除|移除|移出|发送|撤回|撤销|导入|导出|关联|绑定|发布|拒绝|接受|同意|通过|驳回|退回|还原|恢复|复制|分享|邀请|生成|同步|启用|停用|归档)/;
+      // 真实 <a> 外链或带下划线链接不查底色；lark-design 不带 href 的 <button class="lark-button--link"> 仅在非动作词且不在上传区时放行
+      const linky = (b, t) => b.tagName === 'A' || css(b).textDecorationLine.includes('underline') || !['auto', '0px'].includes(css(b).textUnderlineOffset) || (b.classList.contains('lark-button--link') && !ACTION_VERB.test(t) && !b.closest('.lark-upload'));
+      // 飞书组件库合法轻按钮（与 SKILL 保持一致）：非上传区且非独立动作词的蓝字轻按钮（如清空条件、显示）、或返回按钮
+      const allowedLightLarkBtn = (b, t) => {
+        if (!b.classList.contains('lark-button') || b.closest('.lark-upload')) return false;
+        if (ACTION_VERB.test(t)) return false;
+        if (b.classList.contains('lark-button--text-primary')) return true;
+        if (b.classList.contains('lark-button--text') && (b.className.includes('back') || /^返回$/.test(t) || Boolean(b.querySelector('.i-icon-left, .lucide-arrow-left, .lucide-chevron-left')))) return true;
+        return false;
+      };
+      // 飞书组件库 outlined 按钮本身有边框和白底，text/text-secondary/link(无href) 既无底色又无可见边框（2026-12-08 FBIF-招聘系统 资料页 4 排无框黑字上传）
+      const hasSurface = b => {
+        const layers = [b, ...b.querySelectorAll('*'), ...wraps(b)].filter(shows);
+        const bgLayers = layers.filter(e => !clear(css(e).backgroundColor) || css(e).backgroundImage !== 'none');
+        if (b.classList.contains('lark-button')) {
+          if (b.classList.contains('lark-button--text') || b.classList.contains('lark-button--text-secondary') || b.classList.contains('lark-button--link')) {
+            return bgLayers.length > 0 || bordered(b);
+          }
+          return bgLayers.length > 0 || layers.some(bordered);
+        }
+        return bgLayers.length > 0;
+      };
       const fills = b => [b, ...b.querySelectorAll('*'), ...wraps(b)].filter(e => shows(e) && (!clear(css(e).backgroundColor) || css(e).backgroundImage !== 'none'));
       // 先画到 1×1 画布上换成屏幕颜色再判断：oklch、lab、color-mix 写的黑底按字面量读不出亮度（2026-11-25 FBIF-合同盖章 Fluid 原版黑底按钮是 lab(2.75 0 0)，这项照样打了 ✓）
       const pen = doc.createElement('canvas').getContext('2d', { willReadFrequently: true });
@@ -734,16 +756,53 @@
       const bare = [], black = [];
       for (const b of doc.querySelectorAll('button, [role="button"]')) {
         if (!shows(b) || b.closest(NOT_ACTION) || b.matches(NOT_ACTION) || b.disabled) continue;
+        // 折叠展开按钮不按独立动作按钮查底色
+        if (b.hasAttribute('aria-expanded')) continue;
         const t = textOf(b);
-        if (!t || linky(b)) continue;
+        if (!t || linky(b, t) || allowedLightLarkBtn(b, t)) continue;
+        if (!hasSurface(b)) { bare.push(`「${t.slice(0, 10)}」`); continue; }
         const f = fills(b);
-        if (!f.length) { bare.push(`「${t.slice(0, 8)}」`); continue; }
+        if (!f.length) continue;
         // 半透明的灰底（secondary 是 8% 黑）不算黑，只看几乎不透明的底
         const { l, a } = rgba(css(f[0]).backgroundColor);
         if (lightPage && a > 0.9 && l < 60) black.push(`「${t.slice(0, 8)}」`);
       }
-      out.push(bare.length ? `✗ 带字的按钮没有底色：${bare.length} 个，例：${[...new Set(bare)].slice(0, 5).join('，')}（主要的用主色 primary，次要的用 secondary，危险的用 destructive；不用 ghost、tertiary）` : '✓ 按钮底色：带字的按钮都有底色');
-      out.push(black.length ? `✗ 主按钮是黑的：${black.length} 个，例：${[...new Set(black)].slice(0, 4).join('，')}（主按钮填主色 --fluid-accent）` : '✓ 主按钮颜色：没有黑底按钮');
+      out.push(bare.length ? `✗ 带字的按钮没有底色或边框：${bare.length} 个，例：${[...new Set(bare)].slice(0, 5).join('，')}（Fluid 用 primary/secondary/destructive；lark-design 用 filled/outlined，禁止拿无底无框的 text/text-secondary/无href link 充当独立操作或上传入口）` : '✓ 按钮外观：带字的动作按钮都有清楚的底色或边框');
+      out.push(black.length ? `✗ 主按钮是黑的：${black.length} 个，例：${[...new Set(black)].slice(0, 4).join('，')}（主按钮填主色 --fluid-accent 或 lark-design color="primary"）` : '✓ 主按钮颜色：没有黑底按钮');
+      // 30b. 飞书上传入口运行态检查：每个可见 .lark-upload 必须有可见拖拽区或带底色/边框的按钮
+      const badUploads = [];
+      for (const up of doc.querySelectorAll('.lark-upload')) {
+        if (!shows(up)) continue;
+        const dragArea = up.querySelector('.lark-upload-drag-area');
+        if (dragArea && shows(dragArea)) continue;
+        const trigBtns = [...up.querySelectorAll('.lark-upload-trigger button, .lark-upload-trigger [role="button"]')].filter(shows);
+        if (!trigBtns.length || !trigBtns.some(hasSurface)) {
+          badUploads.push(`「${(textOf(up.querySelector('.lark-upload-trigger') || up) || '空上传区').slice(0, 10)}」`);
+        }
+      }
+      out.push(badUploads.length ? `✗ 上传入口退化成无框文字或无可见触发区：${badUploads.length} 处，例：${badUploads.slice(0, 4).join('，')}（必须使用拖拽区或 outlined/filled 按钮）` : '✓ 上传入口：均有可见拖拽区或带框/底色按钮');
+      // 30c. 飞书抽屉头检查（2026-12-08 FBIF-招聘系统 候选人抽屉头没头像且上下紧叠方圆两种蓝标签）
+      // 仅对明确标记 data-drawer-kind="person"、已知人物抽屉类、或纯人事状态标签（排除「草稿」等通用单据状态）查头像
+      const PERSON_ONLY_TAG_RE = /^(?:待入职|在职|离职|离职中|试用期|已入职)$/;
+      const badDrawers = [];
+      for (const hdr of doc.querySelectorAll('.lark-drawer__header')) {
+        if (!shows(hdr)) continue;
+        const drawerRoot = hdr.closest('.lark-drawer__content__wrapper, [data-drawer-kind]') || hdr;
+        const tags = [...hdr.querySelectorAll('.lark-tag')].filter(shows);
+        const shapes = new Set(tags.map(t => (t.classList.contains('lark-tag-round') ? 'round' : 'rect')));
+        if (tags.length >= 2 && shapes.size >= 2) badDrawers.push('方角与圆角标签混叠');
+        else if (tags.length >= 2) badDrawers.push(`抽屉头叠放 ${tags.length} 个标签`);
+        const isPersonDrawer =
+          drawerRoot.getAttribute('data-drawer-kind') === 'person' ||
+          Boolean(hdr.querySelector('[data-drawer-kind="person"]')) ||
+          drawerRoot.classList.contains('hr-cand-drawer') ||
+          drawerRoot.classList.contains('hr-person') ||
+          tags.some(t => PERSON_ONLY_TAG_RE.test(textOf(t)));
+        const hasAvatar = [...hdr.querySelectorAll('.lark-avatar')].some(shows);
+        const isSkeleton = Boolean(hdr.querySelector('.lark-skeleton, .hr-skeleton'));
+        if (isPersonDrawer && !hasAvatar && !isSkeleton) badDrawers.push('人物详情抽屉头缺少头像');
+      }
+      out.push(badDrawers.length ? `✗ 抽屉头规范违规：${badDrawers.join('，')}（人物详情抽屉头照飞书人事范式 B：左大头像 + 右姓名 + 次行单个状态标签与 1px 细竖线分隔）` : '✓ 抽屉头：人物抽屉有头像且无混叠打架的标签');
     }
 
     // 32. 卡片上挂状态短词（2026-11-25 FBIF-演讲嘉宾同步：嘉宾卡上「● 官网也改过」「缺名字」，用户：「超级难看和恶心人」「谁看得懂」）。
