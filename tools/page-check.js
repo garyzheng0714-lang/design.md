@@ -746,6 +746,9 @@
           }
           return bgLayers.length > 0 || layers.some(bordered);
         }
+        if (b.classList.contains('lark-attach-field__btn') && b.closest('.lark-attach-field__box')) {
+          return bordered(b.closest('.lark-attach-field__box'));
+        }
         return bgLayers.length > 0;
       };
       const fills = b => [b, ...b.querySelectorAll('*'), ...wraps(b)].filter(e => shows(e) && (!clear(css(e).backgroundColor) || css(e).backgroundImage !== 'none'));
@@ -769,11 +772,11 @@
       }
       out.push(bare.length ? `✗ 带字的按钮没有底色或边框：${bare.length} 个，例：${[...new Set(bare)].slice(0, 5).join('，')}（Fluid 用 primary/secondary/destructive；lark-design 用 filled/outlined，禁止拿无底无框的 text/text-secondary/无href link 充当独立操作或上传入口）` : '✓ 按钮外观：带字的动作按钮都有清楚的底色或边框');
       out.push(black.length ? `✗ 主按钮是黑的：${black.length} 个，例：${[...new Set(black)].slice(0, 4).join('，')}（主按钮填主色 --fluid-accent 或 lark-design color="primary"）` : '✓ 主按钮颜色：没有黑底按钮');
-      // 30b. 飞书上传入口运行态检查：每个可见 .lark-upload 必须有可见拖拽区或带底色/边框的按钮
+      // 30b. 飞书上传入口运行态检查：每个可见 .lark-upload 必须有可见拖拽区、表单粘贴附件框或带底色/边框的按钮
       const badUploads = [];
       for (const up of doc.querySelectorAll('.lark-upload')) {
         if (!shows(up)) continue;
-        const dragArea = up.querySelector('.lark-upload-drag-area');
+        const dragArea = up.querySelector('.lark-upload-drag-area, .lark-attach-field__box');
         if (dragArea && shows(dragArea)) continue;
         const trigBtns = [...up.querySelectorAll('.lark-upload-trigger button, .lark-upload-trigger [role="button"]')].filter(shows);
         if (!trigBtns.length || !trigBtns.some(hasSurface)) {
