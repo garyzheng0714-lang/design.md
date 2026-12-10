@@ -791,7 +791,10 @@
       for (const hdr of doc.querySelectorAll('.lark-drawer__header')) {
         if (!shows(hdr)) continue;
         const drawerRoot = hdr.closest('.lark-drawer__content__wrapper, [data-drawer-kind]') || hdr;
-        const tags = [...hdr.querySelectorAll('.lark-tag')].filter(shows);
+        // 组件库的 RecordDrawer 把人物头（DetailHeader）放在抽屉正文顶上、不在 .lark-drawer__header 里，两处一起算抽屉头（2026-12-10 FBIF-招聘系统 候选人抽屉换成 RecordDrawer 后误报缺头像）
+        const heads = [hdr, ...drawerRoot.querySelectorAll('.lark-pl-rdrawer__header')];
+        const inHeads = sel => heads.flatMap(h => [...h.querySelectorAll(sel)]);
+        const tags = inHeads('.lark-tag').filter(shows);
         const shapes = new Set(tags.map(t => (t.classList.contains('lark-tag-round') ? 'round' : 'rect')));
         if (tags.length >= 2 && shapes.size >= 2) badDrawers.push('方角与圆角标签混叠');
         else if (tags.length >= 2) badDrawers.push(`抽屉头叠放 ${tags.length} 个标签`);
@@ -801,8 +804,8 @@
           drawerRoot.classList.contains('hr-cand-drawer') ||
           drawerRoot.classList.contains('hr-person') ||
           tags.some(t => PERSON_ONLY_TAG_RE.test(textOf(t)));
-        const hasAvatar = [...hdr.querySelectorAll('.lark-avatar')].some(shows);
-        const isSkeleton = Boolean(hdr.querySelector('.lark-skeleton, .hr-skeleton'));
+        const hasAvatar = inHeads('.lark-avatar').some(shows);
+        const isSkeleton = inHeads('.lark-skeleton, .hr-skeleton').length > 0;
         if (isPersonDrawer && !hasAvatar && !isSkeleton) badDrawers.push('人物详情抽屉头缺少头像');
       }
       out.push(badDrawers.length ? `✗ 抽屉头规范违规：${badDrawers.join('，')}（人物详情抽屉头照飞书人事范式 B：左大头像 + 右姓名 + 次行单个状态标签与 1px 细竖线分隔）` : '✓ 抽屉头：人物抽屉有头像且无混叠打架的标签');
