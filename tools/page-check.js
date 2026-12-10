@@ -1136,6 +1136,83 @@
       }
       out.push(overlap.length ? `✗ 占位字叠在字上：${overlap.length} 处，例：${overlap.slice(0, 3).join('，')}（空不空用程序打记号，不靠样式猜）` : '✓ 占位字：能打字的地方有了字，占位字都收起来了');
     }
+
+    // 43. 基本对齐体检（2026-12-10 用户定：「你连最基本的对齐。都做不到」「我最烦的事情之一就是没有对齐」）：
+    // 查五类最常见的不对齐：
+    // (a) 横排同组卡片/指标/页签/分段按钮高矮不一（例：MetricStrip 64px vs 82px）；
+    // (b) 头部/行里的头像、图标、装饰竖条与紧邻文字块中线偏差 > 2px（例：DetailHeader/PageSection 误用 flex-start）；
+    // (c) 水平键值行（dt/dd 或 label/value）顶边与中线全错位 > 2px；
+    // (d) 左侧带短标签的横排行（如 preview-row + preview-label）控件折行后掉到标签正下方，未对齐首列控件（2026-12-10 按钮页「已禁用」掉到「默认」底下）；
+    // (e) 导航式步骤条（lark-steps--navigation）右侧分隔箭头与标题中线偏差 > 2px。
+    {
+      const skew = [];
+      const midY = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+      // (a) 同组横排按钮/页签/指标高矮不一
+      const rowGroups = [...doc.querySelectorAll('[role="tablist"], [role="radiogroup"], .lark-pl-metrics__group, .lark-radio-group--button')].filter(visible);
+      for (const g of rowGroups) {
+        if (css(g).flexDirection === 'column') continue;
+        const kids = [...g.children].filter(el => visible(el) && el.matches('button, [role="tab"], [role="radio"], label') && el.getBoundingClientRect().width > 12);
+        if (kids.length < 2) continue;
+        // 只比真在同一行的兄弟
+        const y0 = midY(kids[0]);
+        const sameRow = kids.filter(k => Math.abs(midY(k) - y0) < Math.max(24, kids[0].getBoundingClientRect().height));
+        if (sameRow.length < 2) continue;
+        const hs = sameRow.map(k => Math.round(k.getBoundingClientRect().height));
+        if (Math.max(...hs) - Math.min(...hs) > 2) {
+          skew.push(`同组高矮不一 ${name(g)}（${hs.join('/')}px）`);
+        }
+      }
+      // (b) 头像/图标/装饰竖条与右侧正文块中线偏差
+      const heads = [...doc.querySelectorAll('.lark-pl-detail-head, .lark-pl-section__head, .lark-pl-section__head-main, .lark-pl-section__title-row, .lark-pl-hub-card__body--right, .hr-person-head')].filter(visible);
+      for (const h of heads) {
+        const kids = [...h.children].filter(el => visible(el) && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0);
+        if (kids.length < 2) continue;
+        const a = kids[0], b = kids[1];
+        // 换行堆成上下两行的不算
+        if (Math.abs(a.getBoundingClientRect().left - b.getBoundingClientRect().left) < 4) continue;
+        const d = Math.abs(midY(a) - midY(b));
+        if (d > 2) skew.push(`中线错位 ${name(h)}（${name(a)} 与 ${name(b)} 差 ${d.toFixed(1)}px）`);
+      }
+      // (c) 水平键值行（dl > div 含 dt + dd）上下错位
+      for (const row of [...doc.querySelectorAll('dl > div')].filter(visible)) {
+        const dt = row.querySelector(':scope > dt'), dd = row.querySelector(':scope > dd');
+        if (!dt || !dd || !visible(dt) || !visible(dd)) continue;
+        if (Math.abs(dt.getBoundingClientRect().left - dd.getBoundingClientRect().left) < 8) continue; // 垂直排布
+        const topD = Math.abs(dt.getBoundingClientRect().top - dd.getBoundingClientRect().top);
+        const midD = Math.abs(midY(dt) - midY(dd));
+        if (topD > 2 && midD > 2) skew.push(`键值错位「${dt.textContent.trim().slice(0, 10)}」（顶差 ${topD.toFixed(1)}px，中线差 ${midD.toFixed(1)}px）`);
+      }
+      // (d) 左侧带短标签的横排行：折行控件掉到标签列底下，或标签与首行控件中线错位
+      for (const row of [...doc.querySelectorAll('.preview-row')].filter(visible)) {
+        const kids = [...row.children].filter(visible);
+        if (kids.length < 2 || !kids[0].classList.contains('preview-label')) continue;
+        const lbl = kids[0];
+        const controls = kids[1].classList.contains('preview-controls') ? [...kids[1].children].filter(visible) : kids.slice(1);
+        if (!controls.length) continue;
+        const r0 = controls[0].getBoundingClientRect();
+        const lr = lbl.getBoundingClientRect();
+        // 并排模式（非手机竖排堆叠）时才查左列与首行中线
+        if (r0.left > lr.right - 2) {
+          const dropped = controls.filter(c => c.getBoundingClientRect().left < r0.left - 2 && c.getBoundingClientRect().top > r0.top + 4);
+          if (dropped.length) skew.push(`折行掉到标签底下「${lbl.textContent.trim().slice(0, 8)}」（首列 ${Math.round(r0.left)}px，折行落到 ${Math.round(dropped[0].getBoundingClientRect().left)}px）`);
+          const firstRowControls = controls.filter(c => Math.abs(c.getBoundingClientRect().top - r0.top) < 16);
+          const row1Top = Math.min(...firstRowControls.map(c => c.getBoundingClientRect().top));
+          const row1Bot = Math.max(...firstRowControls.map(c => c.getBoundingClientRect().bottom));
+          const row1Mid = (row1Top + row1Bot) / 2;
+          const md = Math.abs(midY(lbl) - row1Mid);
+          if (md > 2 && css(row).alignItems !== 'flex-start') skew.push(`标签未对齐首行「${lbl.textContent.trim().slice(0, 8)}」（中线差 ${md.toFixed(1)}px）`);
+        }
+      }
+      // (e) 导航式步骤条分隔箭头与标题中线偏差
+      for (const st of [...doc.querySelectorAll('.lark-steps--navigation .lark-steps__item')].filter(visible)) {
+        const arrow = st.querySelector('.lark-steps__item-arrow'), title = st.querySelector('.lark-steps__item-title');
+        if (!arrow || !title || !visible(arrow) || !visible(title)) continue;
+        const icon = arrow.querySelector('svg') || arrow;
+        const d = Math.abs(midY(icon) - midY(title));
+        if (d > 2) skew.push(`步骤条箭头错位「${title.textContent.trim().slice(0, 8)}」（中线差 ${d.toFixed(1)}px）`);
+      }
+      out.push(skew.length ? `✗ 基本对齐：${skew.length} 处偏差 > 2px，例：${[...new Set(skew)].slice(0, 4).join('；')}` : `✓ 基本对齐：同组等高、头部中线、折行标签列、步骤箭头与水平键值全部对齐（偏差 ≤ 2px）`);
+    }
   }
   return out.join('\n');
 })();
