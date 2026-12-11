@@ -1213,6 +1213,43 @@
       }
       out.push(skew.length ? `✗ 基本对齐：${skew.length} 处偏差 > 2px，例：${[...new Set(skew)].slice(0, 4).join('；')}` : `✓ 基本对齐：同组等高、头部中线、折行标签列、步骤箭头与水平键值全部对齐（偏差 ≤ 2px）`);
     }
+
+    // 44. 短通知、提示卡、气泡里单颗小按钮独占底行（2026-12-11 FBIF-电脑端群发工具：「能一行解决的，你非得分成三行」「什么单独按钮占一行」）：
+    // 扫所有可见的通知、提示条、气泡、折叠内容与轻量小卡（宽 ≤ 520px、高 ≤ 220px），里面只有 1 颗非关闭的带字动作按钮，且所有文字都在它上方结束、没有任何元素跟它同一行时报错。
+    {
+      const orphan = [];
+      const boxes = [...doc.querySelectorAll('[role="alert"], .lark-notification__notice-content, .lark-notice, .lark-popover-content, .lark-collapse-content-box, .lark-card')].filter(el => {
+        if (!visible(el)) return false;
+        const r = el.getBoundingClientRect();
+        return r.width >= 140 && r.width <= 520 && r.height >= 40 && r.height <= 220;
+      });
+      const isCloseBtn = b => b.matches('.lark-notification__notice-close, .lark-notice__close, [aria-label="关闭"], [aria-expanded]') || (!b.textContent.trim() && b.getBoundingClientRect().width <= 34);
+      for (const box of boxes) {
+        if (boxes.some(other => other !== box && box.contains(other))) continue;
+        const br = box.getBoundingClientRect();
+        const btns = [...box.querySelectorAll('button, [role="button"]')].filter(b => visible(b) && !isCloseBtn(b));
+        if (btns.length !== 1) continue;
+        const btn = btns[0], r = btn.getBoundingClientRect();
+        if (!btn.textContent.trim() || r.width < 24) continue;
+        const texts = [];
+        const w = doc.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+        for (let n; (n = w.nextNode());) {
+          const p = n.parentElement;
+          if (!n.textContent.trim() || !p || btn.contains(p) || p.closest('svg') || !visible(p)) continue;
+          const rg = doc.createRange(); rg.selectNodeContents(n);
+          const tr = rg.getBoundingClientRect();
+          if (tr.width > 1 && tr.height > 1) texts.push(tr);
+        }
+        if (!texts.length) continue;
+        const maxTextBottom = Math.max(...texts.map(t => t.bottom));
+        const sharesRow = texts.some(t => t.bottom > r.top + 3 && t.top < r.bottom - 3);
+        if (!sharesRow && maxTextBottom <= r.top + 3 && (r.width < br.width * 0.65 || box.matches('[role="alert"], .lark-notice, .lark-notification__notice-content'))) {
+          orphan.push(`${name(box)} 里的「${btn.textContent.trim().slice(0, 8)}」（宽 ${Math.round(r.width)}/${Math.round(br.width)}px，独霸底行）`);
+        }
+      }
+      out.push(orphan.length ? `✗ 卡片/通知单按钮独占底行：${orphan.length} 处，例：${orphan.slice(0, 4).join('；')}（能一行放平就排一行，两行时按钮放右侧与文字并排居中）`
+        : boxes.length ? `✓ 卡片/通知布局：${boxes.length} 个轻量容器均无单按钮独占底行` : '– 卡片/通知布局：这页没有轻量通知/卡片，没查');
+    }
   }
   return out.join('\n');
 })();
