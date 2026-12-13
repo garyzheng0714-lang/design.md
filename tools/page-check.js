@@ -1250,6 +1250,59 @@
       out.push(orphan.length ? `✗ 卡片/通知单按钮独占底行：${orphan.length} 处，例：${orphan.slice(0, 4).join('；')}（能一行放平就排一行，两行时按钮放右侧与文字并排居中）`
         : boxes.length ? `✓ 卡片/通知布局：${boxes.length} 个轻量容器均无单按钮独占底行` : '– 卡片/通知布局：这页没有轻量通知/卡片，没查');
     }
+
+    // 45. 一屏里同一个数、同一句字重复出现（2026-12-13 FBIF-电脑端群发工具：「现在就是全部都是文字，一下全面扑面而来」「真的太丑」；
+    // 启动页一屏「12」出现四次：剩 12、还剩 12 条待发送、样例旁、继续发送 (12)，账号名和表名也各出现两次）：
+    // 只看视口里看得见的字，按屏幕上的行拼起来（滚动数字拆成几个格子也能拼回）；弹层里的不看；日期、时刻、版本号、快捷键先去掉。
+    // 同一个两位以上的数，或同一行 2 字以上的字，在两行以上出现就报；只是表格行、列表项、页签之间互相重复（每行都有的状态、计数）不算，列表里的也出现在列表外才算。
+    {
+      const vw = win.innerWidth, vh = win.innerHeight;
+      const ROWISH = 'table, tr, li, [role="row"], [role="listitem"], [role="option"], [role="menuitem"], [role="tab"], [role="tooltip"]';
+      const bits = [];
+      const tw = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+      for (let n; (n = tw.nextNode());) {
+        const p = n.parentElement, t = n.textContent.replace(/\s+/g, ' ').trim();
+        if (!t || !p || p.closest('svg, script, style, kbd, [aria-hidden="true"]') || inPopup(p) || !visible(p)) continue;
+        const rg = doc.createRange(); rg.selectNodeContents(n);
+        const r = rg.getBoundingClientRect();
+        if (r.width < 1 || r.height < 1 || r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) continue;
+        // 被外层裁掉看不见的（滚动数字没轮到的那几格）不算
+        let clipped = false;
+        for (let a = p; a && a !== doc.body; a = a.parentElement) {
+          if (css(a).overflow === 'visible') continue;
+          const ar = a.getBoundingClientRect();
+          if ((r.top + r.bottom) / 2 < ar.top || (r.top + r.bottom) / 2 > ar.bottom || (r.left + r.right) / 2 < ar.left || (r.left + r.right) / 2 > ar.right) { clipped = true; break; }
+        }
+        if (!clipped) bits.push({ t: n.textContent.replace(/\s+/g, ' '), r, row: !!p.closest(ROWISH) });
+      }
+      bits.sort((a, b) => (a.r.top + a.r.bottom) / 2 - (b.r.top + b.r.bottom) / 2 || a.r.left - b.r.left);
+      const lines = [];
+      for (const b of bits) {
+        const mid = (b.r.top + b.r.bottom) / 2;
+        const line = lines.find(l => Math.abs(l.mid - mid) < 4 && b.r.left - l.right < 16 && b.r.left - l.right > -2);
+        if (line) { line.t += b.t; line.right = b.r.right; line.row ||= b.row; } else lines.push({ t: b.t, mid, right: b.r.right, row: b.row });
+      }
+      const kept = lines.map(l => ({ t: l.t.replace(/\s+/g, ' ').trim(), row: l.row })).filter(l => l.t);
+      const texts = kept.map(l => l.t);
+      const outsideRows = ls => ls.some(i => !kept[i].row);
+      const strip = s => s
+        .replace(/\d{4}\s*[-/.年]\s*\d{1,2}(\s*[-/.月]\s*\d{1,2}\s*日?)?/g, ' ')
+        .replace(/\d{1,2}\s*月\s*\d{1,2}\s*日?/g, ' ')
+        .replace(/\d{1,2}:\d{2}(:\d{2})?/g, ' ')
+        .replace(/v?\d+(\.\d+){1,3}/gi, ' ')
+        .replace(/(Ctrl|Alt|Shift|Cmd)\s*\+\s*\w+/gi, ' ');
+      const lineAt = new Map();
+      texts.forEach((s, i) => { if (s.replace(/[\d\s\p{P}\p{S}]/gu, '').length >= 2) lineAt.set(s, [...(lineAt.get(s) || []), i]); });
+      const twice = [...lineAt].filter(([, ls]) => ls.length >= 2 && outsideRows(ls));
+      const repeatLines = twice.map(([s, ls]) => `「${s.slice(0, 14)}」${ls.length} 处`);
+      // 整句已经报了重复的，句里的数不再另报一遍
+      const numLines = new Map();
+      texts.forEach((s, i) => { if (twice.some(([t]) => t === s)) return; for (const m of new Set(strip(s).match(/\d{2,}/g) || [])) numLines.set(m, [...(numLines.get(m) || []), i]); });
+      const repeatNums = [...numLines].filter(([, ls]) => ls.length >= 2 && outsideRows(ls)).map(([num, ls]) => `「${num}」${ls.length} 处（${ls.slice(0, 4).map(i => texts[i].slice(0, 14)).join(' / ')}）`);
+      const all = [...repeatNums, ...repeatLines];
+      out.push(all.length ? `✗ 一屏重复：${all.length} 处，例：${all.slice(0, 5).join('；')}（同一件事一屏只说一次，删掉多余的，不是换个说法）`
+        : `✓ 一屏重复：视口里 ${texts.length} 行字，没有重复的数或句子`);
+    }
   }
   return out.join('\n');
 })();
