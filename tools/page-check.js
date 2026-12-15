@@ -1379,6 +1379,68 @@
       out.push(all.length ? `✗ 一屏重复：${all.length} 处，例：${all.slice(0, 5).join('；')}（同一件事一屏只说一次，删掉多余的，不是换个说法）`
         : `✓ 一屏重复：视口里 ${texts.length} 行字，没有重复的数或句子`);
     }
+    // 49. 主栏左右留白不对称（2026-12-15 FoodTalks-客户投稿 写稿页：没有目录的快讯稿，正文左边空 246、右边只空 40；
+    // 用户：「这种两边都不对称的，我绝不允许出现第二次」「左边空这么多？」）：
+    // 每个能上下滚的区域里，找最外层比它窄 48 以上的那一栏，量两边到滚动区边缘的空白。贴着边的宽面板（右栏、抽屉）算边界，贴边的窄把手（≤48）不算；
+    // 空白里摆着目录、按钮这类东西时，从它们的外缘量。两边差超过 8 就报。
+    {
+      const vh = win.innerHeight;
+      const boxes = [...doc.querySelectorAll('*')].filter(el => /(auto|scroll)/.test(css(el).overflowY) && el.clientWidth >= 320 && visible(el) && !inPopup(el));
+      const se = doc.scrollingElement;
+      if (se && se.scrollHeight > se.clientHeight + 1 && !boxes.includes(se)) boxes.push(se);
+      const seen = new Set(), bad = [];
+      const paints = el => !paintsNothing(el) || [...el.children].some(c => visible(c));
+      // 回到顶部、重开目录这类窄浮钮（宽 ≤64）不算摆着东西
+      const floaty = el => {
+        for (let a = el; a && a !== doc.body; a = a.parentElement) {
+          if (/^(absolute|fixed|sticky)$/.test(css(a).position)) return a.getBoundingClientRect().width <= 64;
+        }
+        return false;
+      };
+      for (const box of boxes) {
+        const isDoc = box === se;
+        const br = box.getBoundingClientRect();
+        let L = isDoc ? 0 : br.left + box.clientLeft, R = L + box.clientWidth;
+        const top = Math.max(isDoc ? 0 : br.top, 0), bottom = Math.min(isDoc ? vh : br.bottom, vh);
+        let col = null;
+        const queue = [...box.children];
+        while (queue.length && !col) {
+          const el = queue.shift();
+          if (!visible(el) || inPopup(el) || /^(absolute|fixed)$/.test(css(el).position)) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width < 240 || r.height < 120 || r.bottom <= top || r.top >= bottom) continue;
+          if (r.width <= box.clientWidth - 48) col = el; else queue.push(...el.children);
+        }
+        if (!col || seen.has(col)) continue;
+        seen.add(col);
+        const cr = col.getBoundingClientRect(), cc = css(col);
+        const framed = cc.backgroundColor !== 'rgba(0, 0, 0, 0)' || parseFloat(cc.borderLeftWidth) || parseFloat(cc.borderRightWidth);
+        const cl = framed ? cr.left : cr.left + parseFloat(cc.paddingLeft), crr = framed ? cr.right : cr.right - parseFloat(cc.paddingRight);
+        const y0 = Math.max(cr.top, top), y1 = Math.min(cr.bottom, bottom);
+        if (y1 - y0 < 40) continue;
+        const rect = new Map();
+        const inGutter = [...doc.querySelectorAll('body *')].filter(el => {
+          if (el.contains(col) || !visible(el) || inPopup(el) || !paints(el) || floaty(el)) return false;
+          const r = el.getBoundingClientRect();
+          rect.set(el, r);
+          return r.width >= 4 && r.height >= 4 && r.bottom > y0 && r.top < y1 && r.left >= L - 1 && r.right <= R + 1 && (r.right <= cl + 1 || r.left >= crr - 1);
+        });
+        const tabs = inGutter.filter(el => { const r = rect.get(el); return r.width <= 48 && (r.left <= L + 1 || r.right >= R - 1); });
+        for (const el of inGutter) {
+          const r = rect.get(el);
+          if (r.width > 48 && r.right >= R - 1 && r.left >= crr - 1) R = Math.min(R, r.left);
+          if (r.width > 48 && r.left <= L + 1 && r.right <= cl + 1) L = Math.max(L, r.right);
+        }
+        const kept = inGutter.filter(el => !tabs.some(t => t.contains(el))).map(el => rect.get(el));
+        const leftEdge = Math.min(cl, ...kept.filter(r => r.right <= cl + 1 && r.left >= L - 1).map(r => r.left));
+        const rightEdge = Math.max(crr, ...kept.filter(r => r.left >= crr - 1 && r.right <= R + 1).map(r => r.right));
+        const gl = Math.round(leftEdge - L), gr = Math.round(R - rightEdge);
+        if (gl < 4 && gr < 4) continue;
+        if (Math.abs(gl - gr) > 8) bad.push(`${name(col)} 左 ${gl} 右 ${gr}`);
+        else out.push(`✓ 主栏左右留白：${name(col)} 左 ${gl} 右 ${gr}`);
+      }
+      if (bad.length) out.push(`✗ 主栏左右留白不对称：${bad.join('；')}（空着的一边不留位置，摆着目录时目录加正文整体居中）`);
+    }
   }
   return out.join('\n');
 })();
