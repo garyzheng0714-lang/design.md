@@ -14,6 +14,82 @@
     const win = doc.defaultView, css = el => win.getComputedStyle(el);
     const where = doc === document ? '页面' : 'iframe 里的页面';
     out.push(`—— ${where}（${doc.documentElement.clientWidth}×${doc.documentElement.clientHeight}）`);
+    // 48. 选人框即使整体不溢出，长名字和状态标签也可能被框内操作盖住。
+    {
+      let checked = 0, covered = 0;
+      for (const selected of doc.querySelectorAll('.lark-entity-picker__single')) {
+        if (!selected.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+        const picker = selected.closest('.lark-entity-picker');
+        if (!picker) continue;
+        const parts = selected.querySelectorAll('.lark-entity-picker__single-name, .lark-entity-picker__single-tag');
+        let sampled = false, blocked = false;
+        for (const part of parts) {
+          const r = part.getBoundingClientRect(), y = (r.top + r.bottom) / 2;
+          if (r.width < 4 || y < 0 || y >= win.innerHeight || r.right > win.innerWidth || r.right < 2) continue;
+          const hit = doc.elementFromPoint(r.right - 2, y);
+          if (!hit || hit.closest('[role=listbox], [role=menu], [role=tooltip]')) continue;
+          sampled = true;
+          const action = hit.closest('button, [role=button]');
+          if (action && !action.contains(selected) && !selected.contains(action) &&
+              (picker.contains(action) || action.parentElement?.contains(picker))) blocked = true;
+        }
+        if (sampled) checked++;
+        if (blocked) covered++;
+      }
+      if (checked) out.push(covered ? `✗ 选人框操作挡住姓名或标签末尾，共 ${covered} 处` : '✓ 选人框姓名和标签末尾未被按钮挡住');
+    }
+    // 47. 宽度正常也可能被固定操作栏挡住。只查同屏可操作的字段，不报姓名和输入值。
+    // 对话框、选项和日历会有意覆盖页面，打开时不检查底下的字段。
+    {
+      const fields = [...doc.querySelectorAll('.lark-entity-picker, .lark-select, input:not([type=hidden]), textarea')]
+        .filter(el => !el.matches(':disabled, [aria-disabled=true]') && !el.closest('[inert], [aria-hidden=true]') &&
+          el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+      const obscured = new Set();
+      for (const el of fields) {
+        const field = el.closest('.lark-entity-picker, .lark-select') || el;
+        const r = field.getBoundingClientRect();
+        if (r.width < 40 || r.height < 16 || r.top < 0 || r.bottom > win.innerHeight) continue;
+        const hit = doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        if (!hit || field.contains(hit) || hit.contains(field) || hit.closest('[role=dialog], [role=listbox], [role=menu], [role=tooltip], [popover], [data-popper-placement]')) continue;
+        for (let p = hit; p && !p.contains(field); p = p.parentElement) {
+          if (!['sticky', 'fixed'].includes(css(p).position) || p.getBoundingClientRect().width < win.innerWidth / 2) continue;
+          if (p.matches('header,footer,[role=toolbar]') || p.querySelector('button, [role=button]')) obscured.add(field);
+          break;
+        }
+      }
+      if (fields.length) out.push(obscured.size ? `✗ 固定操作栏挡住了 ${obscured.size} 个字段的中心，检查窄屏和横竖屏切换` : '✓ 同屏表单字段中心未命中固定操作栏');
+    }
+    // 46. 选人要核对加载结果。只报数量，不输出姓名、地址或标识。
+    // 在会滚动或失焦的检查之前取样，否则下拉已经关了。
+    for (const [state, selector] of [
+      ['下拉', '.lark-entity-picker__option'],
+      ['选中', '.lark-entity-picker__single, .lark-entity-picker__multi-tag'],
+    ]) {
+      const rows = [...doc.querySelectorAll(selector)].filter(el => el.getClientRects().length && css(el).visibility !== 'hidden');
+      if (!rows.length) continue;
+      let loaded = 0, failed = 0, pending = 0, initials = 0, missingDetails = 0;
+      for (const row of rows) {
+        const img = row.querySelector('.lark-avatar img');
+        if (state === '下拉' && !row.querySelector('.lark-entity-picker__option-desc')?.textContent.trim()) missingDetails++;
+        if (!img) continue;
+        if (!img.complete) { pending++; continue; }
+        if (!img.naturalWidth) { failed++; continue; }
+        // 单字 SVG 仍属占位，不把它算作已加载的头像。
+        if (/^data:image\/svg\+xml[;,]/i.test(img.src)) {
+          try {
+            const data = img.src.slice(img.src.indexOf(',') + 1);
+            const svg = /;base64,/i.test(img.src) ? atob(data) : decodeURIComponent(data);
+            if (/<text\b/i.test(svg) && !/<(?:path|image|use)\b/i.test(svg)) { initials++; continue; }
+          } catch { failed++; continue; }
+        }
+        loaded++;
+      }
+      const fallback = rows.length - loaded - failed - pending;
+      const status = failed || initials || (!loaded && !pending && rows.length > 1) ? '✗' : fallback || pending || missingDetails ? '待核' : '✓';
+      out.push(`${status} 选人${state}：${rows.length} 项，图片加载 ${loaded}、失败 ${failed}、等待 ${pending}、占位 ${fallback}（含文字图 ${initials}）` +
+        (state === '下拉' ? `，缺副信息 ${missingDetails}` : '') +
+        (fallback ? '。逐项和有权限的源名单核对，源头无图才算正常回退' : ''));
+    }
     const all = [...doc.querySelectorAll('*')];
     const scrollers = all.filter(el => /(auto|scroll)/.test(css(el).overflowY + css(el).overflowX) && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1));
     // 弹层（Fluid 的搜索面板、下拉、选择框）里的滚动区是组件自己的，组件原样不改；2026-11-24 对过 Fluid 官网 CommandMenu：视口 overscroll auto、行底色伸进轨道 6px、行尾的字离边 12px，和资讯订阅一模一样
