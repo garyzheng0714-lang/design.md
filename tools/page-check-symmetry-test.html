@@ -1,0 +1,310 @@
+<!doctype html>
+<!-- page-check.js 第 49 项（主栏左右留白对称）的可重复回归测试页。
+     单测：打开 ?case=<用例名> 后直接运行 page-check.js；
+     全量自动回归：不带参数打开（或在离线内存中先挂 window.__PAGE_CHECK_SRC__），自动逐项跑 page-check.js 并核对预期结果。
+     覆盖：左右差 1/2/未取整 1.75、旧版 246/40、无目录、显示目录、隐藏目录、窄把手、常驻贴边宽栏（flex 与 fixed）、无滚动普通页、普通并排卡片、居中残行卡片网格、无主栏全宽页。 -->
+<html lang="zh-CN"><head><meta charset="utf-8"><style>
+body{font:14px/1.5 -apple-system,sans-serif;margin:16px;background:#fff;color:#111}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border:1px solid #e5e7eb;padding:6px 8px;text-align:left;vertical-align:top}
+th{background:#f8fafc}
+.ok{color:#15803d;font-weight:600}.bad{color:#b91c1c;font-weight:600}
+#stage{position:relative;margin-top:12px}
+#stage iframe{border:1px solid #e5e7eb;display:block}
+</style></head><body>
+<div id="app"></div>
+<script>
+const baseCss = '*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#111;font:14px/1.6 "Source Han Sans SC",sans-serif;overscroll-behavior:none}';
+const bodyText = '<h1>示例标题</h1><p>这是一段用于撑开版心宽度的常规正文内容，用来模拟文章、表单或列表页的主要可读区域。</p><p>第二段内容确保主栏高度达到常规页面的视觉体量，便于脚本稳定测量左右留白。</p>';
+const tallText = bodyText + '<div style="height:420px"></div>';
+const doc = (css, body) => `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>${baseCss}${css}</style></head><body>${body}</body></html>`;
+
+const CASES = [
+  {
+    id: 'desktop-24-ok',
+    title: '窄电脑独立滚动区左右各 24px，不能漏测',
+    width: 680, height: 420, expect: 'pass',
+    html: doc('.pane{height:420px;overflow:auto;padding:0 24px}', `<div class="pane"><article>${tallText}</article></div>`),
+  },
+  {
+    id: 'desktop-24-shifted',
+    title: '主栏左右留白合计 48px，左 25px 右 23px 应报偏移',
+    width: 1280, height: 460, expect: 'fail',
+    html: doc('main{padding:0 23px 0 25px}article{min-height:180px}', `<main><article>${bodyText}</article></main>`),
+  },
+  {
+    id: 'mobile-16-ok',
+    title: '手机单栏按外框量，框内文字偏左不影响外框居中',
+    width: 390, height: 560, expect: 'pass',
+    html: doc('main{padding:16px}.panel{border:1px solid #ddd;padding:16px 56px 16px 16px}', `<main><div class="panel"><article>${bodyText}</article></div></main>`),
+  },
+  {
+    id: 'mobile-320-ok',
+    title: '320px 手机两侧各留 44px，正文只剩 232px 也要测',
+    width: 320, height: 560, expect: 'pass',
+    html: doc('main{padding:0 44px}', `<main><article>${bodyText}</article></main>`),
+  },
+  {
+    id: 'diff-1-ok',
+    title: '左右差 1px 应通过',
+    width: 1001, height: 420, expect: 'pass',
+    html: doc(
+      '.pane{height:420px;overflow-y:auto;overscroll-behavior:none}.col{width:800px;margin-left:100px;padding:16px 0}',
+      `<div class="pane"><main class="col">${tallText}</main></div>`
+    ),
+  },
+  {
+    id: 'diff-2-bad',
+    title: '左右差 2px 应报不对称（旧版 8px 容忍漏报）',
+    width: 1002, height: 420, expect: 'fail',
+    html: doc(
+      '.pane{height:420px;overflow-y:auto;overscroll-behavior:none}.col{width:800px;margin-left:100px;padding:16px 0}',
+      `<div class="pane"><main class="col">${tallText}</main></div>`
+    ),
+  },
+  {
+    id: 'subpixel-bad',
+    title: '未取整差 1.75px（99.625 vs 101.375，取整后 100 vs 101）应报不对称',
+    width: 1001, height: 420, expect: 'fail',
+    html: doc(
+      '.pane{height:420px;overflow-y:auto;overscroll-behavior:none}.col{width:800px;margin-left:99.625px;padding:16px 0}',
+      `<div class="pane"><main class="col">${tallText}</main></div>`
+    ),
+  },
+  {
+    id: 'old-246-40-bad',
+    title: '旧版 246/40 无目录偏移应报不对称',
+    width: 1046, height: 460, expect: 'fail',
+    html: doc(
+      '.pane{height:460px;overflow-y:auto;overscroll-behavior:none}.col{width:760px;margin-left:246px;padding:20px 0}',
+      `<div class="pane"><article class="col">${tallText}</article></div>`
+    ),
+  },
+  {
+    id: 'no-toc-centered-ok',
+    title: '独立滚动区无目录正文居中应通过',
+    width: 1046, height: 460, expect: 'pass',
+    html: doc(
+      '.pane{height:460px;overflow-y:auto;overscroll-behavior:none}.col{width:760px;margin:0 auto;padding:20px 0}',
+      `<div class="pane"><article class="col">${tallText}</article></div>`
+    ),
+  },
+  {
+    id: 'visible-toc-centered-ok',
+    title: '显示可见目录时目录加正文整体居中应通过',
+    width: 1300, height: 460, expect: 'pass',
+    html: doc(
+      '.pane{height:460px;overflow-y:auto;overscroll-behavior:none}.col{position:relative;width:712px;margin-left:419px;padding:20px 0}.toc{position:absolute;top:24px;right:calc(100% + 50px);width:200px;height:180px;padding:12px;background:#f5f7fa;border:1px solid #d9e2ec}',
+      `<div class="pane"><article class="col"><nav class="toc"><div>目录</div><div>一、背景</div><div>二、结论</div></nav>${tallText}</article></div>`
+    ),
+  },
+  {
+    id: 'visible-toc-flex-ok',
+    title: '普通页 flex 并排目录加正文整体居中应通过',
+    width: 1200, height: 460, expect: 'pass',
+    html: doc(
+      '.stage{display:flex;justify-content:center;gap:40px;padding:20px 0}.toc{width:200px;height:180px;padding:12px;background:#f5f7fa;border:1px solid #d9e2ec}.col{width:720px}',
+      `<div class="stage"><nav class="toc"><div>目录</div><div>一、背景</div></nav><article class="col">${bodyText}</article></div>`
+    ),
+  },
+  {
+    id: 'visible-toc-unbalanced-bad',
+    title: '显示可见目录但仅正文自居中应报不对称',
+    width: 1300, height: 460, expect: 'fail',
+    html: doc(
+      '.pane{height:460px;overflow-y:auto;overscroll-behavior:none}.col{position:relative;width:712px;margin:0 auto;padding:20px 0}.toc{position:absolute;top:24px;right:calc(100% + 50px);width:200px;height:180px;padding:12px;background:#f5f7fa;border:1px solid #d9e2ec}',
+      `<div class="pane"><article class="col"><nav class="toc"><div>目录</div><div>一、背景</div><div>二、结论</div></nav>${tallText}</article></div>`
+    ),
+  },
+  {
+    id: 'hidden-toc-spacer-bad',
+    title: '隐藏目录仍在容器内占位导致正文偏移应报不对称（旧版量外层壳漏报）',
+    width: 1200, height: 460, expect: 'fail',
+    html: doc(
+      '.pane{height:460px;overflow-y:auto;overscroll-behavior:none}.wrap{width:960px;margin:0 auto;display:flex;gap:40px;padding:20px 0}.toc{width:200px;visibility:hidden}.col{width:720px}',
+      `<div class="pane"><div class="wrap"><aside class="toc">目录项</aside><article class="col">${tallText}</article></div></div>`
+    ),
+  },
+  {
+    id: 'hidden-toc-centered-ok',
+    title: '隐藏目录不占位且正文居中应通过',
+    width: 1200, height: 460, expect: 'pass',
+    html: doc(
+      '.pane{height:460px;overflow-y:auto;overscroll-behavior:none}.col{position:relative;width:720px;margin:0 auto;padding:20px 0}.slot{position:absolute;top:24px;right:calc(100% + 40px);width:200px;height:180px}.clip{position:absolute;top:24px;left:calc(100% + 40px);width:0;height:180px;overflow:hidden}.clip nav{width:200px;background:#f5f7fa}',
+      `<div class="pane"><article class="col"><div class="slot"><nav style="display:none">隐藏目录</nav></div><div class="clip"><nav>裁切隐藏目录</nav></div>${tallText}</article></div>`
+    ),
+  },
+  {
+    id: 'narrow-handle-ok',
+    title: '贴边窄把手与窄浮钮不占位、正文居中应通过',
+    width: 900, height: 460, expect: 'pass',
+    html: doc(
+      '.stage{position:relative;height:460px}.pane{height:100%;overflow-y:auto;overscroll-behavior:none}.col{width:712px;margin:0 auto;padding:20px 0}.handle{position:absolute;right:0;top:96px;width:32px;height:110px;background:#fff;border:1px solid #ddd;border-right:0;display:flex;align-items:center;justify-content:center}.topbtn{position:absolute;right:24px;bottom:20px;width:40px;height:40px;border-radius:20px;border:1px solid #ddd;background:#fff}',
+      `<div class="stage"><div class="pane"><article class="col">${tallText}</article></div><button class="handle" type="button"><span>设</span></button><button class="topbtn" type="button">↑</button></div>`
+    ),
+  },
+  {
+    id: 'narrow-handle-shifted-bad',
+    title: '误给贴边窄把手留空导致正文左偏应报不对称',
+    width: 900, height: 460, expect: 'fail',
+    html: doc(
+      '.stage{position:relative;height:460px}.pane{height:100%;overflow-y:auto;overscroll-behavior:none;padding-right:32px}.col{width:712px;margin:0 auto;padding:20px 0}.handle{position:absolute;right:0;top:96px;width:32px;height:110px;background:#fff;border:1px solid #ddd;border-right:0}',
+      `<div class="stage"><div class="pane"><article class="col">${tallText}</article></div><button class="handle" type="button">设</button></div>`
+    ),
+  },
+  {
+    id: 'docked-sidebar-flex-ok',
+    title: '无滚动 flex 常驻左右宽栏作边界、主栏在可用区居中且侧栏小卡不误报',
+    width: 1440, height: 500, expect: 'pass',
+    html: doc(
+      '.shell{display:flex;min-height:500px}.left{width:240px;border-right:1px solid #e5e7eb;background:#fafafa;padding:16px}.mid{flex:1;padding:20px 0}.col{width:600px;margin:0 auto}.right{width:344px;height:500px;overflow-y:auto;overscroll-behavior:none;border-left:1px solid #e5e7eb;background:#fafafa;padding:16px}.thumb{width:250px;height:140px;background:#eef2ff;border:1px solid #cbd5e1}',
+      `<div class="shell"><div class="left">导航栏</div><div class="mid"><article class="col">${bodyText}</article></div><div class="right"><div class="thumb">封面占位</div><div style="height:400px"></div></div></div>`
+    ),
+  },
+  {
+    id: 'docked-sidebar-fixed-ok',
+    title: '固定常驻右侧宽栏作为可用区边界、主栏在可用区居中应通过',
+    width: 1440, height: 500, expect: 'pass',
+    html: doc(
+      'body{padding-right:344px}.rail{position:fixed;right:0;top:0;bottom:0;width:344px;background:#fafafa;border-left:1px solid #e5e7eb;padding:16px}.col{width:720px;margin:0 auto;padding:20px 0}',
+      `<aside class="rail">右侧面板</aside><main class="col">${bodyText}</main>`
+    ),
+  },
+  {
+    id: 'docked-sidebar-fixed-bad',
+    title: '无滚动页固定常驻右侧宽栏、主栏未按可用区居中应报不对称',
+    width: 1440, height: 500, expect: 'fail',
+    html: doc(
+      '.rail{position:fixed;right:0;top:0;bottom:0;width:344px;background:#fafafa;border-left:1px solid #e5e7eb;padding:16px}.col{width:720px;margin:0 auto;padding:20px 0}',
+      `<aside class="rail">右侧面板</aside><main class="col">${bodyText}</main>`
+    ),
+  },
+  {
+    id: 'no-scroll-page-ok',
+    title: '无需滚动的普通居中页应通过',
+    width: 1200, height: 560, expect: 'pass',
+    html: doc(
+      'header{height:56px;border-bottom:1px solid #e5e7eb;padding:16px 24px}.col{width:760px;margin:0 auto;padding:20px 0}',
+      `<header>顶部导航</header><main class="col">${bodyText}</main>`
+    ),
+  },
+  {
+    id: 'no-scroll-page-bad',
+    title: '无需滚动的普通页左右差 2px 应报不对称（旧版直接漏测）',
+    width: 1200, height: 560, expect: 'fail',
+    html: doc(
+      'header{height:56px;border-bottom:1px solid #e5e7eb;padding:16px 24px}.col{width:760px;margin-left:221px;padding:20px 0}',
+      `<header>顶部导航</header><main class="col">${bodyText}</main>`
+    ),
+  },
+  {
+    id: 'side-by-side-cards-scroll-ok',
+    title: '滚动区普通并排卡片（3 列仅 2 卡）不应判错（旧版误拿首卡报不对称）',
+    width: 1200, height: 420, expect: 'untested',
+    html: doc(
+      '.pane{height:420px;overflow-y:auto;overscroll-behavior:none;padding:16px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.card{height:180px;padding:16px;border:1px solid #e5e7eb;border-radius:8px;background:#fff}',
+      '<div class="pane"><div class="grid"><div class="card">卡片一</div><div class="card">卡片二</div></div><div style="height:400px"></div></div>'
+    ),
+  },
+  {
+    id: 'side-by-side-cards-ok',
+    title: '全宽普通并排卡片（3 列 2 卡与 flex 2 卡）不应判错、应报未测',
+    width: 1200, height: 560, expect: 'untested',
+    html: doc(
+      'main{padding:16px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:16px}.row{display:flex;gap:16px}.card{height:160px;padding:16px;border:1px solid #e5e7eb;border-radius:8px;background:#fff}.row .card{width:320px}',
+      '<main><div class="grid"><div class="card">卡片一</div><div class="card">卡片二</div></div><div class="row"><div class="card">卡片三</div><div class="card">卡片四</div></div></main>'
+    ),
+  },
+  {
+    id: 'centered-cards-ok',
+    title: '居中卡片网格（3 列仅 2 卡）按外层容器居中应通过',
+    width: 1200, height: 560, expect: 'pass',
+    html: doc(
+      '.grid{width:960px;margin:20px auto;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.card{height:160px;padding:16px;border:1px solid #e5e7eb;border-radius:8px;background:#fff}',
+      '<main class="grid"><div class="card">卡片一</div><div class="card">卡片二</div></main>'
+    ),
+  },
+  {
+    id: 'no-main-col-untested',
+    title: '无主栏全宽页应明确报未测而非通过',
+    width: 1200, height: 560, expect: 'untested',
+    html: doc(
+      'header{height:56px;border-bottom:1px solid #e5e7eb;padding:16px 24px}main{padding:16px}.board{width:100%;height:320px;border:1px solid #e5e7eb;padding:16px}',
+      '<header>顶部导航</header><main><div class="board">全宽表格区域</div></main>'
+    ),
+  },
+];
+
+const q = new URLSearchParams(location.search).get('case');
+if (q) {
+  const hit = CASES.find(c => c.id === q);
+  if (!hit) {
+    document.getElementById('app').textContent = `未找到用例：${q}。可选：${CASES.map(c => c.id).join('、')}`;
+  } else {
+    document.open();
+    document.write(hit.html);
+    document.close();
+  }
+} else {
+  const classify = text => {
+    const lines = String(text || '').split('\n').filter(l => l.includes('主栏左右留白'));
+    if (lines.some(l => l.startsWith('✗'))) return { actual: 'fail', lines };
+    if (lines.some(l => l.startsWith('✓'))) return { actual: 'pass', lines };
+    if (lines.some(l => l.startsWith('–') && l.includes('未测'))) return { actual: 'untested', lines };
+    return { actual: 'silent', lines };
+  };
+
+  window.addEventListener('load', async () => {
+    const app = document.getElementById('app');
+    let src = window.__PAGE_CHECK_SRC__;
+    if (!src) {
+      try {
+        const res = await fetch('./page-check.js');
+        if (res.ok) src = await res.text();
+      } catch {}
+    }
+    if (!src) {
+      app.textContent = '未能读取 ./page-check.js：请通过本地静态目录打开，或先设置 window.__PAGE_CHECK_SRC__，也可加 ?case=<用例名> 单测。';
+      console.log('SYMMETRY_TEST_NO_SRC');
+      return;
+    }
+
+    const stage = document.createElement('div');
+    stage.id = 'stage';
+    const summary = document.createElement('div');
+    const table = document.createElement('table');
+    table.innerHTML = '<thead><tr><th>用例</th><th>预期</th><th>实际</th><th>判定</th><th>第49项输出</th></tr></thead><tbody></tbody>';
+    app.append(summary, table, stage);
+    const tbody = table.querySelector('tbody');
+
+    let passed = 0;
+    const failedIds = [];
+    const results = await Promise.all(CASES.map(async c => {
+      const frame = document.createElement('iframe');
+      frame.style.width = `${c.width}px`;
+      frame.style.height = `${c.height}px`;
+      const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }));
+      frame.srcdoc = c.html;
+      stage.appendChild(frame);
+      await loaded;
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const out = await frame.contentWindow.eval(src);
+      return { c, ...classify(out) };
+    }));
+    stage.replaceChildren();
+    const logLines = [];
+    for (const { c, actual, lines } of results) {
+      const ok = actual === c.expect;
+      if (ok) passed++; else failedIds.push(`${c.id}(exp=${c.expect},got=${actual})`);
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td><strong>${c.id}</strong><br>${c.title}</td><td>${c.expect}</td><td>${actual}</td><td class="${ok ? 'ok' : 'bad'}">${ok ? 'PASS' : 'FAIL'}</td><td>${lines.length ? lines.join('<br>') : '（无输出）'}</td>`;
+      tbody.appendChild(tr);
+      logLines.push(`[${ok ? 'PASS' : 'FAIL'}] ${c.id} exp=${c.expect} got=${actual} | ${lines.join(' || ') || 'NO_OUTPUT'}`);
+    }
+    summary.textContent = `总计 ${CASES.length} 项，通过 ${passed} 项，失败 ${CASES.length - passed} 项`;
+    console.log(`SUMMARY total=${CASES.length} passed=${passed} failed=${CASES.length - passed} details=${failedIds.join(',')}`);
+    for (let i = 0; i < logLines.length; i += 2) console.log(logLines.slice(i, i + 2).join('\n'));
+  });
+}
+</script>
+</body></html>

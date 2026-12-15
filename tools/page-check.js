@@ -1381,15 +1381,122 @@
     }
     // 49. 主栏左右留白不对称（2026-12-15 FoodTalks-客户投稿 写稿页：没有目录的快讯稿，正文左边空 246、右边只空 40；
     // 用户：「这种两边都不对称的，我绝不允许出现第二次」「左边空这么多？」）：
-    // 每个能上下滚的区域里，找最外层比它窄 48 以上的那一栏，量两边到滚动区边缘的空白。贴着边的宽面板（右栏、抽屉）算边界，贴边的窄把手（≤48）不算；
-    // 空白里摆着目录、按钮这类东西时，从它们的外缘量。两边差超过 8 就报。
+    // 覆盖无需滚动的普通页面和页面内独立滚动区；直接按未取整的左右留白差判断，容忍 1 CSS px；
+    // 主栏可含可见目录整体居中；常驻贴边宽栏作为可用区边界；窄把手、窄浮钮与隐藏目录不占位；
+    // 普通并排卡片和无主栏页不判错，没量到主栏时明确报未测。
     {
-      const vh = win.innerHeight;
-      const boxes = [...doc.querySelectorAll('*')].filter(el => /(auto|scroll)/.test(css(el).overflowY) && el.clientWidth >= 320 && visible(el) && !inPopup(el));
-      const se = doc.scrollingElement;
-      if (se && se.scrollHeight > se.clientHeight + 1 && !boxes.includes(se)) boxes.push(se);
-      const seen = new Set(), bad = [];
-      const paints = el => !paintsNothing(el) || [...el.children].some(c => visible(c));
+      const vw = doc.documentElement.clientWidth, vh = win.innerHeight;
+      const se = doc.scrollingElement || doc.documentElement;
+      const SKIP_COL = 'header, footer, nav, aside, pre, code, [role="banner"], [role="contentinfo"], [role="navigation"], [role="complementary"]';
+      const SIDE_ROLE = 'aside, nav, [role="complementary"], [role="navigation"]';
+      const CHROME_ROLE = 'header, footer, [role="banner"], [role="contentinfo"]';
+      const nonEmptyBg = bg => !!bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent';
+      const bSide = (w, s, col) => parseFloat(w) > 0 && s !== 'none' && nonEmptyBg(col);
+      const effectiveBg = el => {
+        for (let a = el; a; a = a.parentElement) {
+          const bg = css(a).backgroundColor;
+          if (nonEmptyBg(bg)) return bg;
+        }
+        return 'rgb(255, 255, 255)';
+      };
+      const rectCache = new Map();
+      const visibleRect = el => {
+        if (rectCache.has(el)) return rectCache.get(el);
+        if (!visible(el)) { rectCache.set(el, null); return null; }
+        const r = el.getBoundingClientRect();
+        let left = r.left, right = r.right, top = r.top, bottom = r.bottom;
+        let cur = el;
+        while (cur && cur !== doc.documentElement) {
+          const pos = css(cur).position;
+          if (pos === 'fixed') break;
+          const a = pos === 'absolute' ? cur.offsetParent : cur.parentElement;
+          if (!a || a === doc.documentElement) break;
+          const ac = css(a);
+          if (ac.clip === 'rect(0px, 0px, 0px, 0px)') { rectCache.set(el, null); return null; }
+          if (/(hidden|clip|auto|scroll)/.test(ac.overflowX)) {
+            const ar = a.getBoundingClientRect();
+            left = Math.max(left, ar.left + a.clientLeft);
+            right = Math.min(right, ar.left + a.clientLeft + a.clientWidth);
+          }
+          if (/(hidden|clip|auto|scroll)/.test(ac.overflowY)) {
+            const ar = a.getBoundingClientRect();
+            top = Math.max(top, ar.top + a.clientTop);
+            bottom = Math.min(bottom, ar.top + a.clientTop + a.clientHeight);
+          }
+          if (right <= left || bottom <= top) { rectCache.set(el, null); return null; }
+          cur = a;
+        }
+        const res = { left, right, top, bottom, width: right - left, height: bottom - top };
+        rectCache.set(el, res);
+        return res;
+      };
+      const hasOwnVisual = (el, bgRef) => {
+        const c = css(el);
+        if (el.matches('img, svg, video, canvas, iframe, input, textarea, select, hr')) return true;
+        if ([...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) return true;
+        if (nonEmptyBg(c.backgroundColor) && (!bgRef || c.backgroundColor !== bgRef)) return true;
+        if (c.backgroundImage !== 'none' || c.boxShadow !== 'none') return true;
+        if (c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) > 0) return true;
+        return bSide(c.borderTopWidth, c.borderTopStyle, c.borderTopColor) ||
+          bSide(c.borderBottomWidth, c.borderBottomStyle, c.borderBottomColor) ||
+          bSide(c.borderLeftWidth, c.borderLeftStyle, c.borderLeftColor) ||
+          bSide(c.borderRightWidth, c.borderRightStyle, c.borderRightColor);
+      };
+      const hasVisiblePaint = (el, bgRef) => {
+        const r = visibleRect(el);
+        if (!r || r.width < 1 || r.height < 1) return false;
+        if (hasOwnVisual(el, bgRef)) return true;
+        for (const d of el.querySelectorAll('*')) {
+          const dr = visibleRect(d);
+          if (dr && dr.width >= 1 && dr.height >= 1 && hasOwnVisual(d, bgRef)) return true;
+        }
+        return false;
+      };
+      const isFramed = (el, bgRef) => {
+        const c = css(el);
+        if (nonEmptyBg(c.backgroundColor) && c.backgroundColor !== bgRef) return true;
+        if (c.backgroundImage !== 'none' || c.boxShadow !== 'none') return true;
+        return bSide(c.borderLeftWidth, c.borderLeftStyle, c.borderLeftColor) ||
+          bSide(c.borderRightWidth, c.borderRightStyle, c.borderRightColor);
+      };
+      const isEqualCardGrid = el => {
+        const c = css(el);
+        if (!c.display.includes('grid')) return false;
+        const tracks = c.gridTemplateColumns.trim().split(/\s+/).map(parseFloat).filter(n => n > 0);
+        return tracks.length >= 2 && Math.max(...tracks) / Math.min(...tracks) <= 1.25;
+      };
+      const isSideScrollBox = el => {
+        if (el.closest(SIDE_ROLE) || el.matches('pre, code')) return true;
+        const r = visibleRect(el);
+        if (!r) return true;
+        if (r.width <= Math.min(480, vw * 0.42) && (r.left <= 2 || r.right >= vw - 2)) {
+          for (let a = el; a && a !== doc.body; a = a.parentElement) {
+            const p = a.parentElement;
+            if (!p) break;
+            const ar = visibleRect(a);
+            if (!ar || ar.width > Math.min(480, vw * 0.42)) break;
+            const wider = [...p.children].some(s => {
+              if (s === a || !visible(s) || inPopup(s)) return false;
+              const sr = visibleRect(s);
+              return sr && sr.width > ar.width * 1.35 && Math.min(sr.bottom, ar.bottom) - Math.max(sr.top, ar.top) > Math.min(sr.height, ar.height) * 0.4;
+            });
+            if (wider) return true;
+          }
+        }
+        return false;
+      };
+      const depthOf = el => { let d = 0; for (let a = el; a; a = a.parentElement) d++; return d; };
+      const innerBoxes = [...doc.querySelectorAll('*')]
+        .filter(el => el !== se && el !== doc.body && /(auto|scroll)/.test(css(el).overflowY) && el.clientWidth >= 320 && el.clientHeight >= 120 && visible(el) && !inPopup(el) && !isSideScrollBox(el))
+        .sort((a, b) => depthOf(b) - depthOf(a));
+      const boxes = [...innerBoxes];
+      if (se && !boxes.includes(se) && vw >= 320) boxes.push(se);
+
+      const checkedBoxes = new Set();
+      const seen = new Set(), ok = [], bad = [];
+      const fmt = (n, d = 2) => String(Number((Math.abs(n) < 1e-4 ? 0 : n).toFixed(d)));
+      const overlapY = (a, b) => Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      const sameRow = (a, b) => overlapY(a, b) >= Math.min(a.height, b.height) * 0.4;
       // 回到顶部、重开目录这类窄浮钮（宽 ≤64）不算摆着东西
       const floaty = el => {
         for (let a = el; a && a !== doc.body; a = a.parentElement) {
@@ -1397,49 +1504,201 @@
         }
         return false;
       };
+      const isPeerCardRow = items => {
+        if (items.length >= 3) return true;
+        if (items.length !== 2) return false;
+        const [sm, lg] = [...items].sort((a, b) => a.r.width - b.r.width);
+        const smIsNav = sm.el.matches(SIDE_ROLE);
+        if (smIsNav && sm.r.width < lg.r.width * 0.55 && sm.r.width <= 320) return false;
+        if (!smIsNav && sm.r.width < lg.r.width * 0.45 && sm.r.width <= 280) return false;
+        return true;
+      };
+
       for (const box of boxes) {
         const isDoc = box === se;
         const br = box.getBoundingClientRect();
-        let L = isDoc ? 0 : br.left + box.clientLeft, R = L + box.clientWidth;
-        const top = Math.max(isDoc ? 0 : br.top, 0), bottom = Math.min(isDoc ? vh : br.bottom, vh);
-        let col = null;
-        const queue = [...box.children];
-        while (queue.length && !col) {
-          const el = queue.shift();
-          if (!visible(el) || inPopup(el) || /^(absolute|fixed)$/.test(css(el).position)) continue;
-          const r = el.getBoundingClientRect();
-          if (r.width < 240 || r.height < 120 || r.bottom <= top || r.top >= bottom) continue;
-          if (r.width <= box.clientWidth - 48) col = el; else queue.push(...el.children);
+        let L = isDoc ? 0 : br.left + box.clientLeft;
+        let R = L + (isDoc ? vw : box.clientWidth);
+        const top = Math.max(isDoc ? 0 : br.top, 0);
+        const bottom = Math.min(isDoc ? vh : br.bottom, vh);
+        if (bottom - top < 80 || R - L < 320) continue;
+        const boxBg = effectiveBg(isDoc ? doc.body : box);
+
+        // 先识别定位型常驻贴边宽栏（fixed / absolute / sticky）作为可用区边界
+        const stageH = bottom - top;
+        const posDocked = [];
+        for (const el of doc.querySelectorAll('body *')) {
+          if (el === box || el.contains(box) || inPopup(el) || el.matches(CHROME_ROLE)) continue;
+          const pos = css(el).position;
+          if (!/^(fixed|absolute|sticky)$/.test(pos)) continue;
+          const r = visibleRect(el);
+          if (!r || r.width <= 48 || r.width > Math.min(480, (R - L) * 0.42)) continue;
+          const ovH = Math.min(r.bottom, bottom) - Math.max(r.top, top);
+          if (ovH < Math.min(200, stageH * 0.55)) continue;
+          if (!hasVisiblePaint(el) && !el.matches(SIDE_ROLE)) continue;
+          const touchL = r.left <= L + 2 && r.right > L + 48 && r.right < R - 200;
+          const touchR = r.right >= R - 2 && r.left < R - 48 && r.left > L + 200;
+          if (touchL || touchR) posDocked.push({ el, r, touchL, touchR });
         }
-        if (!col || seen.has(col)) continue;
+        for (const d of posDocked) {
+          const remL = d.touchL ? Math.max(L, d.r.right) : L;
+          const remR = d.touchR ? Math.min(R, d.r.left) : R;
+          if (remR - remL < 240) continue;
+          const hasOther = [...(isDoc ? doc.body : box).querySelectorAll('*')].some(other => {
+            if (d.el.contains(other) || other.contains(d.el) || other.matches(CHROME_ROLE) || inPopup(other)) return false;
+            const or = visibleRect(other);
+            return or && or.width >= 40 && or.height >= 40 && or.bottom > top && or.top < bottom && or.left >= remL - 1 && or.right <= remR + 1 && hasOwnVisual(other, boxBg);
+          });
+          if (hasOther) { L = remL; R = remR; }
+        }
+
+        const layoutChildren = parent => [...parent.children].filter(el => {
+          if (inPopup(el) || /^(absolute|fixed)$/.test(css(el).position) || el.matches(CHROME_ROLE)) return false;
+          const r = visibleRect(el);
+          return r && r.width >= 4 && r.height >= 4 && r.bottom > top && r.top < bottom && hasVisiblePaint(el, boxBg);
+        }).map(el => ({ el, r: visibleRect(el) }));
+
+        const unwrapCol = (candidate, minWidth) => {
+          let cur = candidate;
+          while (cur) {
+            if (isFramed(cur, boxBg) || isEqualCardGrid(cur)) break;
+            const cr = visibleRect(cur);
+            if (!cr) break;
+            const kids = layoutChildren(cur);
+            if (kids.length !== 1) break;
+            const { el, r } = kids[0];
+            if (r.width < minWidth || r.height < 120 || el.matches(SKIP_COL) || r.width >= cr.width - 1) break;
+            cur = el;
+          }
+          return cur;
+        };
+
+        const findIn = (root, curL, curR) => {
+          const availW = curR - curL;
+          if (availW < 320) return null;
+          // 两边各 24px 的桌面主栏和各 16px 的窄屏主栏，都要量到外缘。
+          const minGutters = availW < 768 ? 32 : 48;
+          const minWidth = Math.min(240, availW * 0.7);
+          const rawKids = [...root.children].filter(el => {
+            if (checkedBoxes.has(el) || inPopup(el) || /^(absolute|fixed)$/.test(css(el).position)) return false;
+            const r = visibleRect(el);
+            if (!r || r.width < 4 || r.height < 4 || r.bottom <= top || r.top >= bottom) return false;
+            if (r.right <= curL + 1 || r.left >= curR - 1) return false;
+            return hasVisiblePaint(el, boxBg);
+          }).map(el => ({ el, r: visibleRect(el) }));
+          if (!rawKids.length) return null;
+
+          const rows = [];
+          for (const item of rawKids) {
+            const row = rows.find(g => g.some(x => sameRow(x.r, item.r)));
+            if (row) row.push(item); else rows.push([item]);
+          }
+          const rowVisH = row => Math.min(Math.max(...row.map(x => x.r.bottom)), bottom) - Math.max(Math.min(...row.map(x => x.r.top)), top);
+          rows.sort((a, b) => rowVisH(b) - rowVisH(a));
+          for (const row of rows) {
+            if (row.length >= 2) {
+              const sorted = [...row].sort((a, b) => b.r.width - a.r.width);
+              const mainPane = sorted[0];
+              const others = sorted.slice(1);
+              if (mainPane.r.width >= Math.max(320, availW * 0.45) && mainPane.r.height >= 120) {
+                const docked = others.filter(o => {
+                  const touchL = o.r.left <= curL + 2 && o.r.right <= mainPane.r.left + 2;
+                  const touchR = o.r.right >= curR - 2 && o.r.left >= mainPane.r.right - 2;
+                  const tallEnough = o.r.height >= Math.min(240, stageH * 0.55) || o.r.height >= mainPane.r.height * 0.7 || o.el.matches(SIDE_ROLE);
+                  return (touchL || touchR) && o.r.width > 48 && o.r.width <= Math.min(480, availW * 0.42) && o.r.width < mainPane.r.width * 0.72 && tallEnough;
+                });
+                const dockW = docked.reduce((s, o) => s + o.r.width, 0);
+                if (docked.length === others.length && mainPane.r.width >= availW - dockW - 32) {
+                  let nL = curL, nR = curR;
+                  for (const d of docked) {
+                    if (d.r.left <= curL + 2) nL = Math.max(nL, d.r.right);
+                    if (d.r.right >= curR - 2) nR = Math.min(nR, d.r.left);
+                  }
+                  return findIn(mainPane.el, nL, nR);
+                }
+              }
+            }
+          }
+
+          for (const row of rows) {
+            const usable = row.filter(x => !x.el.matches(CHROME_ROLE));
+            if (!usable.length || isPeerCardRow(usable)) continue;
+            const { el, r } = usable.reduce((a, b) => a.r.width >= b.r.width ? a : b);
+            if (el.matches(SKIP_COL) || r.height < 120 || r.width < minWidth) continue;
+            if (r.width <= availW - minGutters) return { col: unwrapCol(el, minWidth), L: curL, R: curR };
+            if (isEqualCardGrid(el)) continue;
+            const deeper = findIn(el, curL, curR);
+            if (deeper) return deeper;
+          }
+          return null;
+        };
+
+        const found = findIn(isDoc ? doc.body : box, L, R);
+        if (!isDoc) checkedBoxes.add(box);
+        if (!found || !found.col) continue;
+        const col = found.col;
+        L = found.L;
+        R = found.R;
+        if (seen.has(col) || [...seen].some(s => s.contains(col) || col.contains(s))) continue;
         seen.add(col);
-        const cr = col.getBoundingClientRect(), cc = css(col);
-        const framed = cc.backgroundColor !== 'rgba(0, 0, 0, 0)' || parseFloat(cc.borderLeftWidth) || parseFloat(cc.borderRightWidth);
-        const cl = framed ? cr.left : cr.left + parseFloat(cc.paddingLeft), crr = framed ? cr.right : cr.right - parseFloat(cc.paddingRight);
-        const y0 = Math.max(cr.top, top), y1 = Math.min(cr.bottom, bottom);
-        if (y1 - y0 < 40) continue;
-        const rect = new Map();
-        const inGutter = [...doc.querySelectorAll('body *')].filter(el => {
-          if (el.contains(col) || !visible(el) || inPopup(el) || !paints(el) || floaty(el)) return false;
-          const r = el.getBoundingClientRect();
-          rect.set(el, r);
-          return r.width >= 4 && r.height >= 4 && r.bottom > y0 && r.top < y1 && r.left >= L - 1 && r.right <= R + 1 && (r.right <= cl + 1 || r.left >= crr - 1);
-        });
-        const tabs = inGutter.filter(el => { const r = rect.get(el); return r.width <= 48 && (r.left <= L + 1 || r.right >= R - 1); });
-        for (const el of inGutter) {
-          const r = rect.get(el);
-          if (r.width > 48 && r.right >= R - 1 && r.left >= crr - 1) R = Math.min(R, r.left);
-          if (r.width > 48 && r.left <= L + 1 && r.right <= cl + 1) L = Math.max(L, r.right);
+
+        const cr = visibleRect(col), cc = css(col);
+        if (!cr) continue;
+        const framed = isFramed(col, boxBg);
+        let cl = framed ? cr.left : cr.left + parseFloat(cc.paddingLeft);
+        let crr = framed ? cr.right : cr.right - parseFloat(cc.paddingRight);
+        if (!framed && !isEqualCardGrid(col)) {
+          const vkids = layoutChildren(col);
+          const hasPeerRow = vkids.length >= 2 && vkids.some((a, i) => vkids.slice(i + 1).some(b => sameRow(a.r, b.r))) && isPeerCardRow(vkids);
+          if (vkids.length && !hasPeerRow) {
+            const minL = Math.min(...vkids.map(k => k.r.left));
+            const maxR = Math.max(...vkids.map(k => k.r.right));
+            if (maxR - minL >= 200) { cl = Math.max(cl, minL); crr = Math.min(crr, maxR); }
+          }
         }
-        const kept = inGutter.filter(el => !tabs.some(t => t.contains(el))).map(el => rect.get(el));
-        const leftEdge = Math.min(cl, ...kept.filter(r => r.right <= cl + 1 && r.left >= L - 1).map(r => r.left));
-        const rightEdge = Math.max(crr, ...kept.filter(r => r.left >= crr - 1 && r.right <= R + 1).map(r => r.right));
-        const gl = Math.round(leftEdge - L), gr = Math.round(R - rightEdge);
-        if (gl < 4 && gr < 4) continue;
-        if (Math.abs(gl - gr) > 8) bad.push(`${name(col)} 左 ${gl} 右 ${gr}`);
-        else out.push(`✓ 主栏左右留白：${name(col)} 左 ${gl} 右 ${gr}`);
+        const padT = framed ? 0 : parseFloat(cc.paddingTop), padB = framed ? 0 : parseFloat(cc.paddingBottom);
+        const y0 = Math.max(cr.top + padT, top), y1 = Math.min(cr.bottom - padB, bottom);
+        if (y1 - y0 < 40) continue;
+
+        const isEdgeHandle = el => {
+          let outer = el;
+          for (let a = el.parentElement; a && a !== doc.body && a !== box; a = a.parentElement) {
+            if (a.contains(col)) break;
+            const ar = visibleRect(a);
+            if (!ar) break;
+            if (ar.left >= L - 1 && ar.right <= R + 1 && (ar.right <= cl + 1 || ar.left >= crr - 1)) {
+              if (hasOwnVisual(a, boxBg) || /^(absolute|fixed|sticky)$/.test(css(a).position)) outer = a;
+            } else break;
+          }
+          const or = visibleRect(outer);
+          return !!or && or.width <= 48 && (or.left <= L + 1 || or.right >= R - 1);
+        };
+
+        const gutterRects = [];
+        for (const el of doc.querySelectorAll('body *')) {
+          if (el === col || el.contains(col) || inPopup(el) || el.closest(CHROME_ROLE) || !hasOwnVisual(el, boxBg) || floaty(el)) continue;
+          const r = visibleRect(el);
+          if (!r || r.width < 4 || r.height < 4 || r.bottom <= y0 || r.top >= y1) continue;
+          if (r.left < L - 1 || r.right > R + 1) continue;
+          if (r.right > cl + 1 && r.left < crr - 1) continue;
+          if (isEdgeHandle(el)) continue;
+          gutterRects.push(r);
+        }
+
+        const leftEdge = Math.min(cl, ...gutterRects.filter(r => r.right <= cl + 1).map(r => r.left));
+        const rightEdge = Math.max(crr, ...gutterRects.filter(r => r.left >= crr - 1).map(r => r.right));
+        const rawL = leftEdge - L, rawR = R - rightEdge, diff = Math.abs(rawL - rawR);
+        if (rawL < 1 && rawR < 1) continue;
+        if (diff > 1 + 1e-6) {
+          const d = Number(diff.toFixed(2)) <= 1 ? 3 : 2;
+          bad.push(`${name(col)} 左 ${fmt(rawL, d)}px 右 ${fmt(rawR, d)}px（差 ${fmt(diff, d)}px）`);
+        } else {
+          ok.push(`${name(col)} 左 ${fmt(rawL)}px 右 ${fmt(rawR)}px`);
+        }
       }
       if (bad.length) out.push(`✗ 主栏左右留白不对称：${bad.join('；')}（空着的一边不留位置，摆着目录时目录加正文整体居中）`);
+      for (const item of ok) out.push(`✓ 主栏左右留白：${item}`);
+      if (!bad.length && !ok.length) out.push('– 主栏左右留白：这页没量到独立主栏，未测');
     }
   }
   return out.join('\n');
