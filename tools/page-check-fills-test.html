@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- page-check.js 第 50 项的测试页（2026-12-17）：照 lark-design 表格（不带边框、表头灰底圆角、选中行蓝底圆角）和侧栏菜单的结构。
+     直接打开（不带参数）：行间距 0，表头贴着选中行，指着的行贴着选中行，菜单项之间只隔 2px，要报「两块底色贴在一起」，平时、指着都有。
+     打开 ?case=good：表格行与行、表头与第一行之间留 4px，菜单项之间留 4px，不该报。
+     右边两组防误报（2026-12-17 加）：滚动框里滚出框的行碰到框外色块、弹层盖住的页面标签挨着弹层里的选项，?case=good 时都不该报；
+     不带参数时框外色块紧贴框里看得见的最后一行、弹层没盖住标签且选项离标签只有 2px，这两处真贴着，要报。 -->
+<html lang="zh-CN"><head><meta charset="utf-8"><style>
+body{font:14px sans-serif;margin:24px;background:#fff;display:flex;gap:32px;align-items:flex-start}
+table{border-collapse:separate;border-spacing:0;width:560px}
+.good table{border-spacing:0 4px}
+th,td{padding:10px 12px;text-align:left}
+th{background:#f5f6f7;font-weight:500}
+th:first-child,td:first-child{border-radius:8px 0 0 8px}
+th:last-child,td:last-child{border-radius:0 8px 8px 0}
+tbody tr:hover>td{background:#f2f3f5}
+tbody tr[aria-selected="true"]>td{background:#e1eaff}
+nav{display:flex;flex-direction:column;gap:2px;width:200px}
+.good nav{gap:4px}
+nav a{display:block;padding:8px 12px;border-radius:6px;color:#1f2329;text-decoration:none}
+nav a:hover{background:#f2f3f5}
+nav a[aria-current="page"]{background:#e1eaff;color:#3370ff}
+.scroll{width:200px}
+.scroll .box{height:128px;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
+.scroll .row{flex:none;height:40px;background:#e1eaff;border-radius:6px}
+.scroll .below{height:36px;background:#f5f6f7;border-radius:6px;margin-top:0}
+.good .scroll .below{margin-top:46px}
+.tag{position:absolute;left:24px;top:382px;width:120px;height:20px;background:#f5f6f7;border-radius:4px}
+.good .tag{top:386px}
+.pop{position:fixed;left:24px;top:340px;width:200px;height:40px;padding:0;z-index:1050;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.12);border-radius:8px}
+.good .pop{height:92px;padding:4px}
+.pop .opt{height:40px;background:#e1eaff;border-radius:6px}
+</style></head><body>
+<nav>
+  <a href="#a">发布</a>
+  <a href="#b" aria-current="page">已上线</a>
+  <a href="#c">设置</a>
+</nav>
+<table>
+  <thead><tr><th>嘉宾</th><th>公司与职位</th><th>状态</th></tr></thead>
+  <tbody>
+    <tr aria-selected="true"><td>韩雪</td><td>测试公司 总监</td><td>待同步</td></tr>
+    <tr><td>李娜</td><td>测试公司 经理</td><td>已上线</td></tr>
+    <tr><td>林晓雯</td><td>测试公司 顾问</td><td>待同步</td></tr>
+  </tbody>
+</table>
+<section class="scroll">
+  <div class="box"><div class="row"></div><div class="row"></div><div class="row"></div><div class="row"></div><div class="row"></div></div>
+  <div class="below"></div>
+</section>
+<div class="tag"></div>
+<div class="pop"><div class="opt"></div></div>
+<script>document.body.classList.toggle('good', new URLSearchParams(location.search).get('case') === 'good');</script>
+</body></html>

@@ -1700,6 +1700,230 @@
       for (const item of ok) out.push(`✓ 主栏左右留白：${item}`);
       if (!bad.length && !ok.length) out.push('– 主栏左右留白：这页没量到独立主栏，未测');
     }
+    // 50. 两块底色贴在一起（2026-12-17 FBIF-演讲嘉宾同步 发布台：表头灰底和选中行蓝底上下零缝，用户第八、九次提，
+    // 「最讨厌的就是这个背景跟背景连在一起」，没有例外）。第 8 项只比选中项和指着的旁边一项，表头、静止的色块之间从来没量过。
+    // 平时、指着、选中三种样子都量：两块不互相包含、看得出颜色的底色，上下或左右之间至少留 4px 白缝。
+    // 指着：CSS :hover 规则按被指的那一项整组贴上再量；脚本画的滑块（Fluid）真指一下再量。选中：量页面当前的样子，没有选中项就报没量。
+    // 只有同色、零缝、贴着的那边都是直角的算一整块（表格一行里的几个格子）；交叠超过 1.5px 的算叠放（弹层、头像叠放），不算贴着。
+    // 整页都量，不只视口：滚出去的部分照样算，只裁掉 overflow 藏起来的部分；脚本画的滑块要真指，只指视口里的列表。
+    // 滚动区里的和滚动区外的比，滚动区里那块只算滚动区框里看得见的部分（滚出框的行碰不到框外的东西）；
+    // 弹层里的和页面上的比，被弹层盖住、看不见的那块不算（2026-12-17 lark-design 演示页实测的两类误报）。量之前等入场动画放完。
+    {
+      const GAP = 4, MIN = 8;
+      await Promise.race([
+        Promise.all(doc.getAnimations().filter(a => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming?.().endTime)).map(a => a.finished.catch(() => {}))),
+        new Promise(r => setTimeout(r, 1000)),
+      ]);
+      const SKIP = 'img, svg, svg *, canvas, video, iframe, picture, input[type="range"]';
+      const WHITE = 'rgb(255, 255, 255)';
+      const compCache = new Map();
+      const comp = el => {
+        if (!el) return WHITE;
+        if (compCache.has(el)) return compCache.get(el);
+        const b = css(el).backgroundColor, under = comp(el.parentElement);
+        const v = clear(b) ? under : over(b, under);
+        compCache.set(el, v);
+        return v;
+      };
+      const shown = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+      // 只裁「藏起来」的（hidden、clip）；滚动区里滚出去的部分滚一下就看得到，照样量，它外面的层也不再裁
+      // 一路经过的滚动区记在 scr 里，跟滚动区外的东西比时再按它裁（见 cut）
+      const clip = (el, r0 = el.getBoundingClientRect()) => {
+        let l = r0.left, t = r0.top, r = r0.right, b = r0.bottom, freeX = false, freeY = false;
+        const scr = [];
+        if (css(el).position !== 'fixed') for (let a = el.parentElement; a && a !== doc.body && a !== doc.documentElement; a = a.parentElement) {
+          const s = css(a);
+          const cutX = !freeX && /hidden|clip/.test(s.overflowX), cutY = !freeY && /hidden|clip/.test(s.overflowY);
+          if (cutX || cutY) {
+            const q = a.getBoundingClientRect();
+            if (cutX) { l = Math.max(l, q.left); r = Math.min(r, q.right); }
+            if (cutY) { t = Math.max(t, q.top); b = Math.min(b, q.bottom); }
+          }
+          const sx = /auto|scroll/.test(s.overflowX), sy = /auto|scroll/.test(s.overflowY);
+          if (sx || sy) scr.push({ el: a, x: sx, y: sy, q: a.getBoundingClientRect() });
+          if (sx) freeX = true;
+          if (sy) freeY = true;
+          if (s.position === 'fixed') break;
+        }
+        return r - l >= MIN && b - t >= MIN ? { l, t, r, b, scr } : null;
+      };
+      // F 和 O 不在同一个滚动区：F 只留它自己那个滚动区框里看得见的部分
+      const cut = (F, O) => {
+        let { l, t, r, b } = F.box;
+        for (const s of F.box.scr) {
+          if (O.box.scr.some(o => o.el === s.el)) continue;
+          if (s.x) { l = Math.max(l, s.q.left); r = Math.min(r, s.q.right); }
+          if (s.y) { t = Math.max(t, s.q.top); b = Math.min(b, s.q.bottom); }
+        }
+        return r - l >= MIN && b - t >= MIN ? { ...F, box: { l, t, r, b, scr: F.box.scr } } : null;
+      };
+      // 弹层（挂在 body 下的另一层）和页面上的比：贴着的那条边上取三个点，最上面那层都不是它自己那层，就是被盖住了
+      const topOf = el => { let a = el; while (a.parentElement && a.parentElement !== doc.body && a.parentElement !== doc.documentElement) a = a.parentElement; return a; };
+      const seen = (F, O, t) => {
+        const b = F.box, o = O.box;
+        const pts = t.axis === 'y'
+          ? [0.2, 0.5, 0.8].map(k => { const l = Math.max(b.l, o.l), r = Math.min(b.r, o.r); return [l + (r - l) * k, b.t < o.t ? b.b - 2 : b.t + 2]; })
+          : [0.2, 0.5, 0.8].map(k => { const tp = Math.max(b.t, o.t), bt = Math.min(b.b, o.b); return [b.l < o.l ? b.r - 2 : b.l + 2, tp + (bt - tp) * k]; });
+        if (pts.some(([x, y]) => x < 0 || y < 0 || x >= win.innerWidth || y >= win.innerHeight)) return true;
+        const mine = topOf(F.el);
+        return pts.some(([x, y]) => { const h = doc.elementFromPoint(x, y); return !h || topOf(h) === mine; });
+      };
+      const rad = el => { const s = css(el); return [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius].map(v => parseFloat(v) || 0); };
+      // 一块底色：颜色要和它底下的那层差 3 级以上才算看得出；行内元素按每一行的小块分开算
+      // background-clip 是 padding-box、content-box 时，底色比元素小一圈，按底色实际画到的范围量
+      const fillsOf = (el, color) => {
+        const s = css(el);
+        if (s.display === 'inline') return [...el.getClientRects()].map(r => clip(el, r)).filter(Boolean).map(box => ({ el, color, box, rad: rad(el) }));
+        const r0 = el.getBoundingClientRect(), px = v => parseFloat(v) || 0;
+        const inner = s.backgroundClip === 'padding-box' || s.backgroundClip === 'content-box';
+        const pad = s.backgroundClip === 'content-box';
+        const L = inner ? px(s.borderLeftWidth) + (pad ? px(s.paddingLeft) : 0) : 0, R = inner ? px(s.borderRightWidth) + (pad ? px(s.paddingRight) : 0) : 0;
+        const T = inner ? px(s.borderTopWidth) + (pad ? px(s.paddingTop) : 0) : 0, B = inner ? px(s.borderBottomWidth) + (pad ? px(s.paddingBottom) : 0) : 0;
+        const box = clip(el, new win.DOMRect(r0.left + L, r0.top + T, r0.width - L - R, r0.height - T - B));
+        return box ? [{ el, color, box, rad: rad(el) }] : [];
+      };
+      const fills = [];
+      let pseudo = 0;
+      for (const el of doc.querySelectorAll('body *')) {
+        if (el.matches(SKIP)) continue;
+        // 画在 ::before、::after 上的底色量不到位置，数出来让人眼看；组件的底色要画在元素自己身上
+        for (const pe of ['::before', '::after']) { const q = win.getComputedStyle(el, pe); if (q.content !== 'none' && q.display !== 'none' && !clear(q.backgroundColor) && !/,\s*0\)$|\/\s*0\)$/.test(q.backgroundColor) && shown(el)) pseudo++; }
+        const s = css(el);
+        if (clear(s.backgroundColor) || s.display === 'contents' || !shown(el)) continue;
+        const color = comp(el);
+        if (levels(color, comp(el.parentElement)) < 3) continue;
+        fills.push(...fillsOf(el, color));
+      }
+      const nested = (a, b) => a.contains(b) || b.contains(a);
+      const touch = (A, B) => {
+        const a = A.box, b = B.box;
+        const gx = Math.max(b.l - a.r, a.l - b.r), gy = Math.max(b.t - a.b, a.t - b.b);
+        if (gy >= -1.5 && gy < GAP && gx < -4) return { axis: 'y', gap: Math.max(0, gy) };
+        if (gx >= -1.5 && gx < GAP && gy < -4) return { axis: 'x', gap: Math.max(0, gx) };
+        return null;
+      };
+      // 同色、零缝、贴着的那边四个角都是直角：拼成一整块，不算两块
+      const seam = (A, B, t) => {
+        if (levels(A.color, B.color) >= 3 || t.gap > 0.5) return false;
+        const [p, q] = t.axis === 'y' ? (A.box.t <= B.box.t ? [A, B] : [B, A]) : (A.box.l <= B.box.l ? [A, B] : [B, A]);
+        const corners = t.axis === 'y' ? [p.rad[2], p.rad[3], q.rad[0], q.rad[1]] : [p.rad[1], p.rad[2], q.rad[0], q.rad[3]];
+        return corners.every(r => r <= 1);
+      };
+      const hits = new Map();
+      const report = (state, A, B, t) => {
+        const key = `${state}|${[name(A.el), name(B.el)].sort().join('|')}`;
+        if (!hits.has(key)) hits.set(key, { text: `${state}：${name(A.el)}（${A.color}）和 ${name(B.el)}（${B.color}）${t.axis === 'y' ? '上下' : '左右'}只隔 ${Math.round(t.gap * 10) / 10}px`, n: 0 });
+        hits.get(key).n++;
+      };
+      const compare = (state, mine, others, skip) => {
+        for (const A0 of mine) for (const B0 of others) {
+          if (A0.el === B0.el || nested(A0.el, B0.el) || skip(B0)) continue;
+          const A = cut(A0, B0), B = cut(B0, A0);
+          if (!A || !B) continue;
+          const t = touch(A, B);
+          if (!t || seam(A, B, t)) continue;
+          if (topOf(A.el) !== topOf(B.el) && !(seen(A, B, t) && seen(B, A, t))) continue;
+          report(state, A, B, t);
+        }
+      };
+      // 平时（含页面上当前选中的那项）
+      for (let i = 0; i < fills.length; i++) compare('平时', [fills[i]], fills.slice(i + 1), () => false);
+      // 指着：收齐设了底色的 :hover 规则，去掉 :hover 找到会变色的元素，按被指的那一项分组，一组一组贴上再量
+      const hov = [];
+      const add = (sels, st) => { if (!st.getPropertyValue('background-color') && !st.getPropertyValue('background')) return; for (const s of sels) if (HOVER.test(s)) hov.push([s, st]); };
+      const walk = (rules, parents) => {
+        for (const r of rules) {
+          if (r instanceof win.CSSMediaRule) { if (win.matchMedia(r.media.mediaText).matches) walk(r.cssRules, parents); }
+          else if (r instanceof win.CSSStyleRule) {
+            const own = r.selectorText.split(/,(?![^(]*\))/).map(s => s.trim());
+            const full = parents ? own.flatMap(s => parents.map(p => (s.includes('&') ? s.replaceAll('&', p) : `${p} ${s}`))) : own;
+            add(full, r.style);
+            if (r.cssRules?.length) walk(r.cssRules, full);
+          } else if (win.CSSNestedDeclarations && r instanceof win.CSSNestedDeclarations) add(parents || [], r.style);
+          else if (r.cssRules) walk(r.cssRules, parents);
+        }
+      };
+      for (const sheet of doc.styleSheets) { try { walk(sheet.cssRules, null); } catch { /* 跨域样式表读不了 */ } }
+      const inView = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.bottom > 0 && r.top < win.innerHeight && r.right > 0 && r.left < win.innerWidth; };
+      const laidOut = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+      const near = el => { const r = el.getBoundingClientRect(); return fills.some(F => !nested(F.el, el) && F.box.l < r.right + GAP + 2 && F.box.r > r.left - GAP - 2 && F.box.t < r.bottom + GAP + 2 && F.box.b > r.top - GAP - 2); };
+      const groups = new Map();
+      for (const [s, st] of hov) {
+        const i = s.search(HOVER), pre = s.slice(0, i);
+        const subj = !pre || /[\s>+~]$/.test(pre) ? `${pre.replace(HOVERS, '')}*` : pre.replace(HOVERS, '');
+        let els;
+        try { els = doc.querySelectorAll(s.replace(HOVERS, '')); } catch { continue; }
+        for (const el of els) {
+          if (el.matches(SKIP) || !shown(el) || !laidOut(el)) continue;
+          let sub;
+          try { sub = el.closest(subj) || el; } catch { sub = el; }
+          if (!groups.has(sub)) groups.set(sub, new Map());
+          const m = groups.get(sub);
+          if (!m.has(el)) m.set(el, []);
+          m.get(el).push([st, spec(s)]);
+        }
+      }
+      let hovered = 0;
+      for (const [, m] of groups) {
+        if (![...m.keys()].some(near)) continue;
+        hovered++;
+        const keep = new Map();
+        // 按整段声明贴（cssText），「background: var(--x)」这种简写拆成单项会是空的；元素自己的行内样式照浏览器的规矩压在最上面
+        for (const [el, list] of m) {
+          const own = el.getAttribute('style');
+          keep.set(el, own);
+          el.style.cssText = `transition: none !important; ${list.sort((a, b) => a[1] - b[1]).map(([st]) => st.cssText).join(' ')} ${own || ''}`;
+        }
+        const mine = [];
+        for (const el of m.keys()) {
+          const b = css(el).backgroundColor;
+          if (clear(b)) continue;
+          const under = comp(el.parentElement), color = over(b, under);
+          if (levels(color, under) >= 3) mine.push(...fillsOf(el, color));
+        }
+        for (const [el, v] of keep) { if (v === null) el.removeAttribute('style'); else el.setAttribute('style', v); }
+        // 叠在变色那块上面的（变色的格子里的标签、头像）跟着它走，不算另一块
+        compare('指着', mine, fills, B => { for (let a = B.el; a; a = a.parentElement) if (m.has(a)) return true; return false; });
+      }
+      // 指着：脚本画的滑块。有选中项的列表指它上下两项，没有的指第一项
+      const GLIDE = 'button, a[href], li, [role="option"], [role="menuitem"], [role="treeitem"], [role="row"], [role="tab"]';
+      const groupsOfItems = [...new Set([...doc.querySelectorAll(GLIDE)].map(el => el.parentElement).filter(Boolean))]
+        .map(p => [...p.children].filter(c => c.matches(GLIDE) && css(c).pointerEvents !== 'none' && shown(c) && inView(c)))
+        .filter(items => items.length >= 2).slice(0, 12);
+      // 选中项：带选中属性的，或者类名里写着 selected、active、current 的（滑块侧栏常只靠类名标选中）
+      const isPicked = c => c.matches(SEL) || !!c.querySelector(SEL) || /(^|[-_])(selected|active|current)(\s|$)/.test(typeof c.className === 'string' ? c.className : '');
+      let glided = 0;
+      for (const items of groupsOfItems) {
+        const box = items[0].parentElement;
+        const k = items.findIndex(isPicked);
+        const targets = k >= 0 ? [items[k - 1], items[k + 1]].filter(Boolean) : [items[0]];
+        for (const t of targets) {
+          const el = t.matches('li') ? t.querySelector('a[href], button') || t : t;
+          const before = new Set(painted(box));
+          // 鼠标事件和指针事件都发：Fluid 认 mouse*，lark-design 的 useGlide 认 pointermove
+          move(el, doc.body);
+          const po = { bubbles: true, pointerType: 'mouse', isPrimary: true, ...at(el) };
+          el.dispatchEvent(new win.PointerEvent('pointerover', po));
+          el.dispatchEvent(new win.PointerEvent('pointermove', po));
+          await new Promise(r => setTimeout(r, 300));
+          const marks = painted(box).filter(m => !before.has(m));
+          if (marks.length) glided++;
+          const mine = marks.flatMap(mk => { const color = comp(mk); return levels(color, comp(mk.parentElement)) >= 3 ? fillsOf(mk, color) : []; });
+          compare('指着', mine, fills, B => nested(B.el, t));
+          el.dispatchEvent(new win.MouseEvent('mouseout', { bubbles: true, relatedTarget: doc.body }));
+          box.dispatchEvent(new win.MouseEvent('mouseleave', { bubbles: false }));
+          for (let a = el; a && a !== doc.body; a = a.parentElement) a.dispatchEvent(new win.PointerEvent('pointerleave', { bubbles: false, pointerType: 'mouse' }));
+          await frame();
+        }
+      }
+      const picked = [...doc.querySelectorAll('[aria-current]:not([aria-current="false"]),[aria-selected="true"],[data-selected]:not([data-selected="false"]),[aria-checked="true"]')].filter(shown).length;
+      const all = [...hits.values()].map(h => (h.n > 1 ? `${h.text}（同样的 ${h.n} 对）` : h.text));
+      out.push(all.length
+        ? `✗ 两块底色贴在一起：${all.length} 处，例：${all.slice(0, 6).join('；')}（两块底色之间至少留 ${GAP}px 白缝，平时、指着、选中都一样，没有例外）`
+        : `✓ 两块底色：平时 ${fills.length} 块、指着 ${hovered} 组 CSS 悬停和 ${glided} 次滑块，两两之间都留了 ${GAP}px 以上白缝`);
+      if (!picked) out.push('– 两块底色：页面上没有选中项，选中的样子没量，点开一项再跑一遍');
+      if (pseudo) out.push(`– 两块底色：${pseudo} 处底色画在 ::before、::after 上，脚本量不到，人眼看有没有贴着别的底色`);
+    }
   }
   return out.join('\n');
 })();

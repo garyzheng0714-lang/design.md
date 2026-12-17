@@ -18,6 +18,8 @@ description: 让界面看着舒服、用着顺手：交互、动效、手势、�
 - 先照设计总纲 `/Users/simba/Agentic-Engineering/design.md/DESIGN.md` 做。总纲、项目规矩和用户最新的话，都比这两份原文优先。
 - 组件库按 `DESIGN.md` 选（默认 Fluid Functionalism，飞书项目用 lark-design），原样用，不为了像苹果去改它的圆角、颜色、尺寸。用 Fluid 时，它的原生规范（fluid-functionalism 技能）是唯一标准：动效时长只用它的三档弹簧，悬停、字号、表面、滚动条都照它；这两份原文只补它没管到的，说法冲突时听 Fluid。
 
+- 唯一压过组件库原生规范的是用户明令禁止的样子，见总纲。其中「两块底色绝不相贴」：任何两块看得出颜色的底色平时、指着、选中都至少隔 4px 白缝，Fluid 同组行只隔 2px（craft.md 的 `gap-0.5`）这一条也不照做，改成 4px。
+
 ## 来源
 
 - `apple-design/`、`animation-performance/`：github.com/emilkowalski/skills，MIT。
