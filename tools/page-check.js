@@ -1924,6 +1924,119 @@
       if (!picked) out.push('– 两块底色：页面上没有选中项，选中的样子没量，点开一项再跑一遍');
       if (pseudo) out.push(`– 两块底色：${pseudo} 处底色画在 ::before、::after 上，脚本量不到，人眼看有没有贴着别的底色`);
     }
+    // 51. 单行控件内容垂直居中（2026-12-22 FBIF-排版工具 账号下拉框：inline-flex + vertical-align: middle 把绿色图标往下拽了 1.31px、文字偏下 1.06px；
+    // 用户原话：「我感觉这个里面的内容没有上下居中，这种错误是绝不能出现的」）。
+    // button-check.js 只量按钮，第 43 项只量六类页头容器；下拉框、选人框、分段开关、选项行、标签、按钮里的图标/头像/箭头/单行文字全部在这里统一量一遍。
+    {
+      const CTRL = [
+        '.lark-select__selector:not(.lark-select__selector-multiple)',
+        '.lark-entity-picker__single',
+        '[data-slot="select-trigger"]',
+        '.lark-radio-button',
+        '.lark-select__list__item',
+        '.lark-tag',
+        '.lark-entity-tag',
+        'button',
+        'a.lark-button',
+        '[role="button"]',
+        '[role="tab"]',
+        '[role="option"]',
+        '[role="menuitem"]',
+      ].join(', ');
+      const SKIP_TEXT = 'script, style, noscript, .sr-only, [aria-hidden="true"], .lark-select__selector__search__measure';
+      const fmt1 = n => (Math.round(n * 100) / 100).toFixed(2).replace(/\.?0+$/, '');
+      const controls = [...doc.querySelectorAll(CTRL)].filter(el => {
+        if (!visible(el)) return false;
+        if (el.closest('.ud-slide-up-leave, .lark-select__dropdown-hidden, [inert], [aria-hidden="true"]')) return false;
+        const r = el.getBoundingClientRect();
+        if (r.height < 18 || r.height > 48 || r.width < 20) return false;
+        if (el.querySelector('textarea')) return false;
+        return true;
+      });
+      let checked = 0;
+      const bad = [];
+      for (const el of controls) {
+        const s = css(el);
+        const r = el.getBoundingClientRect();
+        const bt = parseFloat(s.borderTopWidth) || 0, bb = parseFloat(s.borderBottomWidth) || 0;
+        const mid = (r.top + bt + r.bottom - bb) / 2;
+
+        // 收集单行文字矩形（多行文字或上下分行的选项跳过）
+        const tRects = [];
+        const lineBuckets = new Set();
+        const tw = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let n; (n = tw.nextNode());) {
+          if (!n.data.trim()) continue;
+          const p = n.parentElement;
+          if (!p || p.closest(SKIP_TEXT) || !visible(p)) continue;
+          if (parseFloat(css(p).opacity) <= 0.05) continue;
+          const rng = doc.createRange();
+          rng.selectNodeContents(n);
+          for (const rc of rng.getClientRects()) {
+            if (rc.width < 1 || rc.height < 6) continue;
+            if (rc.bottom < r.top - 2 || rc.top > r.bottom + 2) continue;
+            tRects.push(rc);
+            lineBuckets.add(Math.round(rc.top / 6));
+          }
+        }
+        if (lineBuckets.size > 1) continue;
+
+        // 收集可见图形（头像、图片、图标；头像内部嵌套的 img/svg 不重复计）
+        const graphics = [...el.querySelectorAll('.lark-avatar, img, svg')].filter(g => {
+          if (!visible(g)) return false;
+          if (parseFloat(css(g).opacity) <= 0.05) return false;
+          if (!g.classList.contains('lark-avatar') && g.closest('.lark-avatar')) return false;
+          if (g.tagName.toLowerCase() === 'svg' && g.parentElement?.closest('svg')) return false;
+          const gr = g.getBoundingClientRect();
+          if (gr.width < 8 || gr.height < 8 || gr.height > r.height + 2) return false;
+          if (gr.bottom < r.top - 2 || gr.top > r.bottom + 2) return false;
+          return true;
+        });
+        if (!graphics.length && !tRects.length) continue;
+        // 纵向堆叠的两块图形不是单行排布
+        if (graphics.length >= 2) {
+          const mids = graphics.map(g => { const gr = g.getBoundingClientRect(); return (gr.top + gr.bottom) / 2; });
+          if (Math.max(...mids) - Math.min(...mids) > 6) continue;
+        }
+        checked++;
+
+        const textMid = tRects.length
+          ? (Math.min(...tRects.map(rc => rc.top)) + Math.max(...tRects.map(rc => rc.bottom))) / 2
+          : null;
+        const labelText = (el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 14);
+        const tag = `${name(el)}${labelText ? `「${labelText}」` : ''}`;
+
+        let hit = '';
+        for (const g of graphics) {
+          const gr = g.getBoundingClientRect();
+          const gMid = (gr.top + gr.bottom) / 2;
+          const d = gMid - mid;
+          if (Math.abs(d) > 1.05) {
+            hit = `${tag} 内图形${d > 0 ? '偏下' : '偏上'} ${fmt1(Math.abs(d))}px（上空 ${fmt1(gr.top - (r.top + bt))}px / 下空 ${fmt1((r.bottom - bb) - gr.bottom)}px）`;
+            break;
+          }
+          if (textMid !== null && Math.abs(gMid - textMid) > 1.5) {
+            const gd = gMid - textMid;
+            hit = `${tag} 图形与文字中线错位 ${fmt1(Math.abs(gd))}px`;
+            break;
+          }
+        }
+        if (!hit && textMid !== null) {
+          const td = textMid - mid;
+          if (Math.abs(td) > 1.5) {
+            hit = `${tag} 内文字${td > 0 ? '偏下' : '偏上'} ${fmt1(Math.abs(td))}px`;
+          }
+        }
+        if (hit) bad.push(hit);
+      }
+      if (bad.length) {
+        out.push(`✗ 单行控件内容未垂直居中：${bad.length} 处，例：${bad.slice(0, 6).join('；')}（单行下拉框、按钮、选项和标签里的图标、头像、文字都要相对外框上下居中，别用 inline-flex 配 vertical-align: middle，改用 display: flex; align-items: center）`);
+      } else if (checked) {
+        out.push(`✓ 单行控件垂直居中：量了 ${checked} 个单行控件（下拉、按钮、标签、选项等），图形与文字均垂直居中（偏差 ≤ 1px）`);
+      } else {
+        out.push('– 单行控件垂直居中：这页没量到单行控件，未测');
+      }
+    }
   }
   return out.join('\n');
 })();

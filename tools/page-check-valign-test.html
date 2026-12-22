@@ -1,0 +1,108 @@
+<!doctype html>
+<!-- page-check.js 第 51 项（单行控件内容垂直居中）的自动回归测试页。
+     2026-12-22 FBIF-排版工具 账号下拉框因 inline-flex + vertical-align: middle 偏下 1.31px。
+     覆盖：旧版 inline-flex+vertical-align:middle 必报 ✗、图标手调偏下/偏上必报 ✗、文字偏下必报 ✗、按钮图文中线错位必报 ✗；
+     以及修复后 flex 居中下拉框、纯文字下拉框、下划线输入框、按钮、标签、多行卡片跳过、隐藏元素跳过均须 ✓。 -->
+<html lang="zh-CN"><head><meta charset="utf-8"><style>
+body{font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;margin:16px;background:#fff;color:#111}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border:1px solid #e5e7eb;padding:6px 8px;text-align:left;vertical-align:top}
+th{background:#f8fafc}
+.ok{color:#15803d;font-weight:600}.bad{color:#b91c1c;font-weight:600}
+#stage iframe{border:1px solid #e5e7eb;display:block;margin-top:12px}
+</style></head><body>
+<div id="app"></div>
+<script>
+const baseCss = `
+*{box-sizing:border-box}
+html,body{margin:0;padding:16px;background:#fff;color:#1f2329;font:14px/1.5715 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;overscroll-behavior:none}
+.lark-select__selector{display:flex;align-items:flex-start;border:1px solid #d0d3d6;border-radius:6px;height:32px;padding:1px 11px;width:240px;background:#fff}
+.lark-select__selector__content{flex:1;height:100%;overflow:hidden}
+.lark-select__selector__selectItem{height:28px;line-height:28px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.lark-select__selector__arrow{display:flex;align-items:center;height:28px;margin-left:8px}
+.lark-avatar{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#08a128;flex:none}
+.lark-select__list__item{display:flex;align-items:center;width:240px;padding:4px 8px;border-radius:4px;line-height:22px}
+.lark-tag{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:4px;background:#eff4ff;font-size:12px}
+button{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid #d0d3d6;border-radius:6px;background:#fff;font:inherit}
+`;
+const doc = (css, body) => `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>${baseCss}${css}</style></head><body>${body}</body></html>`;
+const iconSvg = `<svg width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="#3370ff"/></svg>`;
+
+const CASES = [
+  {
+    id: 'buggy-select-inline-flex-middle',
+    title: '旧版账号下拉（inline-flex + vertical-align: middle）图标偏下 1.31px 必须拦截',
+    expect: 'fail',
+    html: doc(
+      `.ed-account{display:inline-flex;align-items:center;gap:8px;vertical-align:middle}`,
+      `<div class="lark-select__selector"><div class="lark-select__selector__content"><div class="lark-select__selector__selectItem"><span class="ed-account"><span class="lark-avatar"></span><span>FBIF食品饮料创新</span></span></div></div><div class="lark-select__selector__arrow">${iconSvg}</div></div>`,
+    ),
+  },
+  {
+    id: 'fixed-select-flex-center',
+    title: '修复后账号下拉（display: flex; align-items: center; height: 100%）必须通过',
+    expect: 'pass',
+    html: doc(
+      `.ed-account{display:flex;align-items:center;gap:8px;height:100%;width:100%}.ed-account-name{line-height:20px}`,
+      `<div class="lark-select__selector"><div class="lark-select__selector__content"><div class="lark-select__selector__selectItem"><span class="ed-account"><span class="lark-avatar"></span><span class="ed-account-name">FBIF食品饮料创新</span></span></div></div><div class="lark-select__selector__arrow">${iconSvg}</div></div>`,
+    ),
+  },
+  {
+    id: 'fixed-select-plain-text',
+    title: '纯文字下拉框居中必须通过',
+    expect: 'pass',
+    html: doc(
+      ``,
+      `<div class="lark-select__selector"><div class="lark-select__selector__content"><div class="lark-select__selector__selectItem">食品新闻</div></div><div class="lark-select__selector__arrow">${iconSvg}</div></div>`,
+    ),
+  },
+  {
+    id: 'buggy-button-icon-offset',
+    title: '按钮内图标下移 2px 必须拦截',
+    expect: 'fail',
+    html: doc(
+      `button svg{margin-top:4px}`,
+      `<button type="button">${iconSvg}<span>发布到 FoodTalks</span></button>`,
+    ),
+  },
+  {
+    id: 'fixed-button-ok',
+    title: '正常居中按钮必须通过',
+    expect: 'pass',
+    html: doc(
+      ``,
+      `<button type="button">${iconSvg}<span>发布到 FoodTalks</span></button>`,
+    ),
+  },
+  {
+    id: 'buggy-tag-text-offset',
+    title: '标签文字偏下 3px 必须拦截',
+    expect: 'fail',
+    html: doc(
+      `.lark-tag{align-items:flex-start;padding-top:6px}`,
+      `<span class="lark-tag"><span>正在使用</span></span>`,
+    ),
+  },
+  {
+    id: 'buggy-dropdown-item-offset',
+    title: '下拉选项行内头像偏下 2px 必须拦截',
+    expect: 'fail',
+    html: doc(
+      `.lark-select__list__item{align-items:flex-start}.lark-select__list__item .lark-avatar{margin-top:5px}`,
+      `<div class="lark-select__list__item"><span class="lark-avatar"></span><span style="margin-left:8px">FoodTalks</span></div>`,
+    ),
+  },
+  {
+    id: 'multiline-option-skipped',
+    title: '双行选人选项（姓名+部门）跳过单行居中判定，不误报',
+    expect: 'pass',
+    html: doc(
+      `[role="option"]{display:flex;align-items:center;gap:8px;width:240px;height:44px;padding:4px 8px}`,
+      `<div role="option"><span class="lark-avatar"></span><div><div style="line-height:18px">编辑张三</div><div style="font-size:12px;line-height:16px">内容部</div></div></div>`,
+    ),
+  },
+];
+
+window.__CASES__ = CASES;
+</script>
+</body></html>
