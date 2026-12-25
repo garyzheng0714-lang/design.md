@@ -11,20 +11,39 @@
 // 宽高跳了，中心只扣掉宽高能解释的那一半，多出来的照样算挪；看上去的大小（缩放）停着时一帧变了也算，转动不算（转动从不停着跳）。
 // 回归：node tools/frame-jump.test.mjs
 (() => {
-  let rec = null;
+  const STOP = Symbol.for('frameJump.stop');
+  window.frameJump?.[STOP]?.();
+  let active = null;
+  const stopState = (state) => {
+    if (!state) return;
+    state.run = false;
+    if (state.raf != null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(state.raf);
+    state.raf = null;
+    if (state.cancel) { const fn = state.cancel; state.cancel = null; fn(); }
+  };
+  const stopActive = () => {
+    const prev = active;
+    active = null;
+    stopState(prev);
+  };
   // 每帧每个元素：[中心 y, 版面高, 不透明度, 中心 x, 版面宽, 看上去的宽, 看上去的高]
   const begin = (selectors) => {
     const sample = () => selectors.map(sel => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(), c = getComputedStyle(el), w = parseFloat(c.width), h = parseFloat(c.height); return [r.top + r.height / 2, Number.isNaN(h) ? r.height : h, Number(c.opacity), r.left + r.width / 2, Number.isNaN(w) ? r.width : w, r.width, r.height]; });
     const frames = [];
     const t0 = performance.now();
-    const state = { run: true, frames, selectors };
-    const tick = () => { if (!state.run) return; frames.push([performance.now() - t0, sample()]); requestAnimationFrame(tick); };
-    requestAnimationFrame(tick);
+    const state = { run: true, frames, selectors, raf: null, cancel: null };
+    const tick = () => {
+      state.raf = null;
+      if (!state.run) return;
+      frames.push([performance.now() - t0, sample()]);
+      state.raf = requestAnimationFrame(tick);
+    };
+    state.raf = requestAnimationFrame(tick);
     return state;
   };
   const r1 = x => Math.round(x * 10) / 10;
   const report = (state, { px = 2, spike = 1.8 } = {}) => {
-    state.run = false;
+    stopState(state);
     const { frames, selectors } = state;
     const T = frames.map(([t]) => t);
     const gaps = T.slice(1).map((t, i) => t - T[i]).sort((a, b) => a - b);
@@ -37,9 +56,11 @@
       // 折算成一帧标准时长走多少
       const speed = (i, j) => { const s = step(i, j); return s === null ? null : s * vsync / (T[i] - T[i - 1] || vsync); };
       const still = (i, j) => { const s = step(i, j); return s === null || s < 0.5; };
+      const stillObs = (i, j) => { const s = step(i, j); return s !== null && s < 0.5; };
+      const trend = (near, far) => Math.min(7, Math.max(1, (near + 0.5) / Math.max(0.5, far - 0.5)));
       for (let i = 1; i < v.length; i++) {
         const t = Math.round(T[i]), cur = v[i], prev = v[i - 1];
-        if (!cur || !prev) { if (cur !== prev && i > 1) jumps.push(`${sel} 在 ${t}ms ${cur ? '冒出来' : '没了'}`); continue; }
+        if (!cur || !prev) { if (cur !== prev) jumps.push(`${sel} 在 ${t}ms ${cur ? '冒出来' : '没了'}`); continue; }
         const hit = (what, d) => jumps.push(`${sel} 的${what}在 ${t}ms 一帧${d > 0 ? '+' : ''}${r1(d)}px`);
         const stillAround = j => still(i - 1, j) && still(i + 1, j);
         // 版面宽高
@@ -55,33 +76,84 @@
           const d = cur[j] - prev[j];
           if (Math.abs(d - (cur[size] - prev[size])) >= px && stillAround(j)) hit(what, d);
         }
-        // 滑动中途一帧突快：前后各两帧都在动（避开弹簧起步、收尾），按实际帧长折算
+        // 静止间两帧异常：反向单帧闪跳按 px 阈值报，同向两帧避开正常快缓动小收尾
+        const next = v[i + 1];
+        if (next && T[i + 1] - T[i - 1] <= vsync * 2.5) {
+          const twoMin = Math.max(px * 2, 20);
+          const twoEachMin = Math.max(px, 8);
+          const eff = (idx, j, size) => {
+            const d = Math.abs(v[idx][j] - v[idx - 1][j]);
+            return size === null ? d : Math.max(0, d - Math.abs(v[idx][size] - v[idx - 1][size]) / 2);
+          };
+          for (const [j, size, what] of [[1, null, '高度'], [4, null, '宽度'], [0, 1, '上下位置'], [3, 4, '左右位置']]) {
+            if (!stillObs(i - 1, j) || !stillObs(i + 2, j)) continue;
+            const e1 = eff(i, j, size), e2 = eff(i + 1, j, size);
+            if (e1 < 0.5 || e2 < 0.5) continue;
+            const d1 = cur[j] - prev[j], d2 = next[j] - cur[j];
+            if (d1 * d2 < 0 && Math.min(e1, e2) >= px) {
+              jumps.push(`${sel} 的${what}在 ${t}ms 一帧闪跳：${d1 > 0 ? '+' : ''}${r1(d1)}px、${d2 > 0 ? '+' : ''}${r1(d2)}px`);
+            } else if (d1 * d2 > 0 && Math.min(e1, e2) >= twoEachMin && e1 + e2 >= twoMin) {
+              jumps.push(`${sel} 的${what}在 ${t}ms 连续两帧跳变：${d1 > 0 ? '+' : ''}${r1(d1)}px、${d2 > 0 ? '+' : ''}${r1(d2)}px`);
+            }
+          }
+        }
+        // 滑动中途与边缘（起步、第 2 帧、倒数第 2 帧、收尾）一帧突快：按实际帧长折算，用有上限的邻帧走势避开正常缓动与弹簧
         for (const [j, what] of [[1, '高度'], [4, '宽度'], [0, '上下位置'], [3, '左右位置']]) {
           const d = speed(i, j), p = speed(i - 1, j), pp = speed(i - 2, j), n = speed(i + 1, j), nn = speed(i + 2, j);
-          if ([p, pp, n, nn].some(x => x === null || x <= 0.5)) continue;
-          if (d > 3 && d > spike * Math.max(p, n)) jumps.push(`${sel} 的${what}在 ${t}ms 滑动中途一帧突快：走了 ${r1(step(i, j))}px，前后两帧 ${r1(step(i - 1, j))}、${r1(step(i + 1, j))}px（帧长正常，多半是版面跳了，对着录屏确认）`);
+          if (d === null) continue;
+          const mP = p !== null && p > 0.5, mPP = pp !== null && pp > 0.5;
+          const mN = n !== null && n > 0.5, mNN = nn !== null && nn > 0.5;
+          if (mP && mN && (mPP || mNN)) {
+            const edgeTrend = mPP && mNN ? 1 : (mNN ? trend(n, nn) : trend(p, pp));
+            if (d > (mPP && mNN ? 3 : 8 + 1e-6) && d > spike * Math.max(p, n) * edgeTrend) jumps.push(`${sel} 的${what}在 ${t}ms 滑动中途一帧突快：走了 ${r1(step(i, j))}px，前后两帧 ${r1(step(i - 1, j))}、${r1(step(i + 1, j))}px（帧长正常，多半是版面跳了，对着录屏确认）`);
+          } else if (stillObs(i + 1, j) && mP && mPP) {
+            if (d > 3 && d > spike * Math.max(p, pp) && d > spike * p * trend(p, pp)) jumps.push(`${sel} 的${what}在 ${t}ms 滑动收尾一帧突快：走了 ${r1(step(i, j))}px，前两帧 ${r1(step(i - 2, j))}、${r1(step(i - 1, j))}px（帧长正常，多半是版面跳了，对着录屏确认）`);
+          } else if (stillObs(i - 1, j) && mN && mNN) {
+            if (d > 8 + 1e-6 && d > spike * Math.max(n, nn) && d > spike * n * trend(n, nn)) jumps.push(`${sel} 的${what}在 ${t}ms 滑动起步一帧突快：走了 ${r1(step(i, j))}px，后两帧 ${r1(step(i + 1, j))}、${r1(step(i + 2, j))}px（帧长正常，多半是版面跳了，对着录屏确认）`);
+          }
         }
-        if (Math.abs(cur[2] - prev[2]) > 0.9) jumps.push(`${sel} 在 ${t}ms 一帧从不透明度 ${prev[2]} 硬切到 ${cur[2]}`);
+        if (Math.abs(cur[2] - prev[2]) >= 0.9 - 1e-9) jumps.push(`${sel} 在 ${t}ms 一帧从不透明度 ${prev[2]} 硬切到 ${cur[2]}`);
       }
     });
     const end = frames.at(-1)?.[1] ?? [];
     return { 帧数: frames.length, 一帧多长: `${r1(vsync)}ms`, 一帧跳变: jumps.length ? jumps : '没有', 掉帧: slow.length ? slow : '没有', 最后: selectors.map((sel, k) => end[k] ? `${sel}: top ${Math.round(end[k][0] - end[k][1] / 2)} left ${Math.round(end[k][3] - end[k][4] / 2)} 高 ${Math.round(end[k][1])} 宽 ${Math.round(end[k][4])}` : `${sel}: 不在`) };
   };
-  const stopRec = () => { if (rec) rec.run = false; rec = null; };
   window.frameJump = async (act, selectors, { ms = 1500, ...opts } = {}) => {
-    stopRec();
+    stopActive();
     const state = begin(selectors);
+    active = state;
     try {
-      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      await new Promise(r => {
+        let warmRaf = null;
+        state.cancel = () => {
+          if (warmRaf != null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(warmRaf);
+          warmRaf = null;
+          r();
+        };
+        warmRaf = requestAnimationFrame(() => {
+          warmRaf = null;
+          if (!state.run) { r(); return; }
+          warmRaf = requestAnimationFrame(() => { warmRaf = null; r(); });
+        });
+      });
+      state.cancel = null;
+      if (!state.run) return report(state, opts);
       await act();
-      await new Promise(r => setTimeout(r, ms));
+      if (!state.run) return report(state, opts);
+      await new Promise(r => {
+        let timerId;
+        state.cancel = () => { if (typeof clearTimeout === 'function') clearTimeout(timerId); r(); };
+        timerId = setTimeout(() => { state.cancel = null; r(); }, ms);
+      });
       return report(state, opts);
     } finally {
-      state.run = false;
+      stopState(state);
+      if (active === state) active = null;
     }
   };
-  window.frameJump.start = (selectors) => { stopRec(); rec = begin(selectors); return `开始记 ${selectors.length} 个，做完动作调 frameJump.stop()`; };
-  window.frameJump.stop = (opts) => { if (!rec) return '没在记，先调 frameJump.start([...])'; const out = report(rec, opts); rec = null; return out; };
+  window.frameJump.start = (selectors) => { stopActive(); active = begin(selectors); return `开始记 ${selectors.length} 个，做完动作调 frameJump.stop()`; };
+  window.frameJump.stop = (opts) => { if (!active) return '没在记，先调 frameJump.start([...])'; const s = active; active = null; return report(s, opts); };
   // 拿存下来的帧重算（回归检查也用它）：frames 是 [[毫秒, [每个选择器一份上面那七个数]], …]
   window.frameJump.report = (frames, selectors, opts) => report({ run: false, frames, selectors }, opts);
+  window.frameJump[STOP] = stopActive;
 })();
