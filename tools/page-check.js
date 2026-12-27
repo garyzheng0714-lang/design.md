@@ -792,7 +792,8 @@
     // 面包屑按 Fluid 的 data-slot 认，不只认英文的 aria-label（2026-11-25 FoodTalks-资讯订阅：面包屑起名「位置」，「微信公众号」「小食代」被报成没底色的按钮）。
     {
       const NOT_ACTION = '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="combobox"], [aria-haspopup="listbox"], th, [data-sidebar], [data-slot="sidebar"], nav[aria-label*="readcrumb"], [data-slot="breadcrumb"], [data-slot*="accordion"], [data-slot*="tabs"], [data-slot*="toggle"], button[aria-expanded][data-orientation][data-index], button[aria-expanded][data-orientation][data-radix-collection-item]';
-      const clear = c => c === 'transparent' || /rgba?\([^)]*,\s*0\)$/.test(c) || /\/\s*0\)$/.test(c);
+      // rgb 的末项是蓝色分量，只有 rgba 的第四项或斜杠后面才是透明度。
+      const clear = c => c === 'transparent' || /^rgba\([^)]*,\s*0\)$/.test(c) || /\/\s*0\)$/.test(c);
       const shows = el => { const r = el.getBoundingClientRect(); return r.width > 2 && r.height > 2 && el.checkVisibility(); };
       const textOf = b => { let t = ''; const w = doc.createTreeWalker(b, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) if (n.textContent.trim() && shows(n.parentElement) && css(n.parentElement).opacity !== '0') t += n.textContent.trim(); return t; };
       const bordered = e => { const s = css(e); return ['Top', 'Right', 'Bottom', 'Left'].every(k => parseFloat(s[`border${k}Width`]) > 0 && s[`border${k}Style`] !== 'none' && !clear(s[`border${k}Color`])); };
@@ -813,37 +814,31 @@
         return false;
       };
       // 飞书组件库 outlined 按钮本身有边框和白底，text/text-secondary/link(无href) 既无底色又无可见边框（2026-12-08 FBIF-招聘系统 资料页 4 排无框黑字上传）
-      const hasSurface = b => {
+      const surfaceOf = b => {
         const layers = [b, ...b.querySelectorAll('*'), ...wraps(b)].filter(shows);
-        const bgLayers = layers.filter(e => !clear(css(e).backgroundColor) || css(e).backgroundImage !== 'none');
+        const fill = layers.map(css).find(s => !clear(s.backgroundColor) || s.backgroundImage !== 'none');
         if (b.classList.contains('lark-button')) {
-          if (b.classList.contains('lark-button--text') || b.classList.contains('lark-button--text-secondary') || b.classList.contains('lark-button--link')) {
-            return bgLayers.length > 0 || bordered(b);
-          }
-          return bgLayers.length > 0 || layers.some(bordered);
+          const light = b.matches('.lark-button--text, .lark-button--text-secondary, .lark-button--link');
+          return { fill, present: !!fill || (light ? bordered(b) : layers.some(bordered)) };
         }
-        if (b.classList.contains('lark-attach-field__btn') && b.closest('.lark-attach-field__box')) {
-          return bordered(b.closest('.lark-attach-field__box'));
-        }
-        return bgLayers.length > 0;
+        const field = b.classList.contains('lark-attach-field__btn') && b.closest('.lark-attach-field__box');
+        return { fill, present: field ? bordered(field) : !!fill || bordered(b) };
       };
-      const fills = b => [b, ...b.querySelectorAll('*'), ...wraps(b)].filter(e => shows(e) && (!clear(css(e).backgroundColor) || css(e).backgroundImage !== 'none'));
       // 先画到 1×1 画布上换成屏幕颜色再判断：oklch、lab、color-mix 写的黑底按字面量读不出亮度（2026-11-25 FBIF-合同盖章 Fluid 原版黑底按钮是 lab(2.75 0 0)，这项照样打了 ✓）
       const pen = doc.createElement('canvas').getContext('2d', { willReadFrequently: true });
       const rgba = c => { pen.clearRect(0, 0, 1, 1); pen.fillStyle = '#000'; pen.fillStyle = c; pen.fillRect(0, 0, 1, 1); const [r, g, b, a] = pen.getImageData(0, 0, 1, 1).data; return { l: (r + g + b) / 3, a: a / 255 }; };
       const lightPage = clear(css(doc.body).backgroundColor) || rgba(css(doc.body).backgroundColor).l > 128;
       const bare = [], black = [];
       for (const b of doc.querySelectorAll('button, [role="button"]')) {
-        if (!shows(b) || b.closest(NOT_ACTION) || b.matches(NOT_ACTION) || b.disabled) continue;
-        // 折叠展开按钮不按独立动作按钮查底色
-        if (b.hasAttribute('aria-expanded')) continue;
+        if (!shows(b) || b.closest(NOT_ACTION) || b.disabled) continue;
         const t = textOf(b);
         if (!t || linky(b, t) || allowedLightLarkBtn(b, t)) continue;
-        if (!hasSurface(b)) { bare.push(`「${t.slice(0, 10)}」`); continue; }
-        const f = fills(b);
-        if (!f.length) continue;
+        const { fill, present } = surfaceOf(b);
+        if (!present) { bare.push(`「${t.slice(0, 10)}」`); continue; }
+        // 普通展开按钮也要有底色或边框，仅主按钮颜色检查排除展开控件。
+        if (!fill || b.hasAttribute('aria-expanded')) continue;
         // 半透明的灰底（secondary 是 8% 黑）不算黑，只看几乎不透明的底
-        const { l, a } = rgba(css(f[0]).backgroundColor);
+        const { l, a } = rgba(fill.backgroundColor);
         if (lightPage && a > 0.9 && l < 60) black.push(`「${t.slice(0, 8)}」`);
       }
       out.push(bare.length ? `✗ 带字的按钮没有底色或边框：${bare.length} 个，例：${[...new Set(bare)].slice(0, 5).join('，')}（Fluid 用 primary/secondary/destructive；lark-design 用 filled/outlined，禁止拿无底无框的 text/text-secondary/无href link 充当独立操作或上传入口）` : '✓ 按钮外观：带字的动作按钮都有清楚的底色或边框');
@@ -855,7 +850,7 @@
         const dragArea = up.querySelector('.lark-upload-drag-area, .lark-attach-field__box');
         if (dragArea && shows(dragArea)) continue;
         const trigBtns = [...up.querySelectorAll('.lark-upload-trigger button, .lark-upload-trigger [role="button"]')].filter(shows);
-        if (!trigBtns.length || !trigBtns.some(hasSurface)) {
+        if (!trigBtns.some(b => surfaceOf(b).present)) {
           badUploads.push(`「${(textOf(up.querySelector('.lark-upload-trigger') || up) || '空上传区').slice(0, 10)}」`);
         }
       }
