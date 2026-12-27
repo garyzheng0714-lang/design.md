@@ -9,13 +9,22 @@
   #box { width: 260px; height: 120px; border: 1px solid #ddd; overflow: auto; }
   table { table-layout: fixed; width: 240px; border-collapse: collapse; }
   th { position: sticky; top: 0; padding: 0; height: 32px; background: #eee; }
-  /* 首格最后一个采样点距右边仅 0.75px，可能命中紧邻的下一格。 */
+  /* 旧算法在首格距右边仅 0.75px 处取样，可能命中紧邻的下一格。 */
   th:first-child { width: 140.75px; }
   th:last-child { z-index: 2; }
   td { height: 420px; }
-  span { position: absolute; inset: 0; background: #eee; }
+  .integer th:first-child { width: 136px; }
   .overlap th:last-child { transform: translateX(-24px); }
-  .overflow span { left: -24px; }
+  .shift th:last-child { transform: translateX(-1px); }
+  .pseudo th:last-child::before, .reverse th:first-child::after { content: ""; }
+  span, .pseudo th:last-child::before, .reverse th:first-child::after {
+    position: absolute; inset: 0; background: #666;
+  }
+  .wide span, .wide th:last-child::before { left: -24px; }
+  .thin span, .thin th:last-child::before { left: -1px; }
+  .reverse th:first-child { z-index: 3; }
+  .reverse th:first-child::after { right: -1px; }
+  .clip th:last-child { overflow: hidden; }
   pre { white-space: pre-wrap; }
 </style>
 <main>
@@ -35,7 +44,17 @@ const cases = [
   ['相邻表头', 'adjacent', false, null],
   ['内嵌文字与边缘齐平', 'flush', true, null],
   ['表头重叠', 'overlap', false, 'th 被 th 盖住'],
-  ['相邻子元素向外伸出', 'overflow', true, 'th 被 span 盖住'],
+  ['子元素伸出 24px', 'wide', true, 'th 被 span 盖住'],
+  ['伪元素与边缘齐平', 'pseudo', false, null],
+  ['伪元素伸出 24px', 'pseudo wide', false, 'th 被 th 盖住'],
+  ['伪元素伸出 1px', 'pseudo thin', false, 'th 被 th 盖住'],
+  ['子元素伸出 1px', 'thin', true, 'th 被 span 盖住'],
+  ['表头重叠 1px', 'shift', false, 'th 被 th 盖住'],
+  ['伪元素被裁剪', 'pseudo wide clip', false, null],
+  ['子元素被裁剪', 'wide clip', true, null],
+  ['整像素相邻表头', 'integer', false, null],
+  ['整像素表头伪元素伸出 1px', 'integer pseudo thin', false, 'th 被 th 盖住'],
+  ['首格伪元素向右伸出 1px', 'reverse', false, 'th 被 th 盖住'],
 ];
 
 async function run() {

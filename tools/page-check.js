@@ -147,6 +147,17 @@
 
     // 4. 固定的表头、栏头被滚上来的内容盖住（组件里的 z-index 互相打架时会这样）。
     const covered = [];
+    // Chrome 命中测试可碰到右侧不足 1px 处的邻格。表头两端各取完整一像素，
+    // 保留中间的采样，让浏览器区分越界的伪元素与已经裁掉的内容。
+    function* sampleX(st, r) {
+      const header = st.tagName === 'TH';
+      const end = header ? r.right - 1 : r.right;
+      for (let x = r.left + 4; x < end; x += 8) yield x;
+      if (header && end >= r.left) {
+        yield r.left;
+        if (end > r.left) yield end;
+      }
+    }
     for (const sc of scrollers) {
       const top = sc.scrollTop;
       sc.scrollTop = (sc.scrollHeight - sc.clientHeight) / 2;
@@ -157,16 +168,11 @@
       for (const st of [...sc.querySelectorAll('*')].filter(el => css(el).position === 'sticky')) {
         const r = st.getBoundingClientRect();
         if (!r.width || !r.height) continue;
-        for (let x = r.left + 4; x < r.right; x += 8) {
+        for (const x of sampleX(st, r)) {
           const hit = doc.elementFromPoint(x, r.top + r.height / 2);
           if (!hit || hit === sc || st.contains(hit) || !sc.contains(hit) || paintsNothing(hit)) continue;
           const over = frozenBy(hit);
           if (over && !atTop(st) && atTop(over)) continue;
-          // 像素取整可能命中隔壁表头。量实际命中的元素，伸过边界的子元素仍算遮挡。
-          if (st.tagName === 'TH' && over?.tagName === 'TH' && st.parentElement === over.parentElement) {
-            const box = hit.getBoundingClientRect();
-            if (box.left >= r.right || box.right <= r.left) continue;
-          }
           covered.push(`${name(st)} 被 ${name(hit)} 盖住`); break;
         }
       }
