@@ -60,6 +60,20 @@ check('匀速滑动漏采一帧（走两帧的路、用两帧的时间），只�
   assert.equal(r.slow.length, 1);
 });
 check('停着的东西一帧挪整 2px 算跳', () => assert.equal(run(xs([0, 0, 2, 0, 0])).jumps.length, 1));
+check('长时间静止时保留掉帧和相邻的 4px 闪跳，不反复扫描静止元素的邻帧', () => {
+  let reads = 0;
+  const frames = Array.from({ length: 90 }, (_, i) => {
+    const fixed = el();
+    Object.defineProperty(fixed, 3, { get() { reads++; return 100; } });
+    return [16 * (i + (i >= 30 ? 1 : 0)), [fixed, el({ x: i === 45 ? 104 : 100 })]];
+  });
+  const report = frameJump.report(frames, ['#fixed', '#arrow']);
+  assert.equal(report.帧数, 90);
+  assert.deepEqual(report.掉帧, ['496ms 这一帧 32ms']);
+  assert.deepEqual(report.一帧跳变, ['#arrow 的左右位置在 736ms 一帧闪跳：+4px、-4px']);
+  // 用读数次数做回归检查，避免受机器快慢影响。
+  assert.ok(reads <= 4 * frames.length, `静止元素的横坐标被读取了 ${reads} 次`);
+});
 check('停着时同一帧变宽 4、往右挪 20：宽度和位置都报', () => {
   const r = run([{}, {}, { w: 24, x: 120 }, { w: 24, x: 120 }, { w: 24, x: 120 }]).jumps;
   assert.ok(r.some(s => s.includes('宽度')) && r.some(s => s.includes('左右位置')), r.join(' / '));
