@@ -1,0 +1,86 @@
+<!doctype html>
+<!-- 通过本地静态服务打开，或在页面加载前注入 window.__PAGE_CHECK_SRC__。 -->
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>按钮底色、边框与主色回归</title>
+<style>
+  body { font: 14px/1.5 system-ui; margin: 24px; background: white; }
+  button { padding: 6px 12px; background: transparent; border: 0; }
+  pre { white-space: pre-wrap; }
+</style>
+<main>
+  <div id="sample"></div>
+  <p id="summary">正在检查按钮</p>
+  <pre id="errors"></pre>
+</main>
+<script>
+const summary = document.getElementById('summary');
+const sample = document.getElementById('sample');
+const expanded = 'aria-expanded="false"';
+const role = 'role="button" ';
+const base = ' data-orientation="vertical" data-index="0"';
+const radix = ' data-orientation="vertical" data-radix-collection-item';
+// 每次只放一颗按钮，避免漏报被同页其他失败或示例数量上限掩盖。
+const cases = [
+  ['普通展开', expanded, '', 'bare'],
+  ['普通收起', 'aria-expanded="true"', '', 'bare'],
+  ['独立动作', '', '', 'bare'],
+  ['Base UI 手风琴', expanded + base, '', 'ok'],
+  ['Radix 手风琴', expanded + radix, '', 'ok'],
+  ['展开控件黑底', expanded, 'background:#111', 'ok'],
+  ['主按钮黑底', '', 'background:#111', 'black'],
+  ['纯黑底', '', 'background:rgb(0, 0, 0)', 'black'],
+  ['红底', '', 'background:rgb(255, 0, 0)', 'ok'],
+  ['透明红底', '', 'background:rgba(255, 0, 0, 0)', 'bare'],
+  ['半透明红底', '', 'background:rgba(255, 0, 0, .25)', 'ok'],
+  ['透明广色域底', '', 'background:color(display-p3 1 0 0 / 0)', 'bare'],
+  ['普通四边框', '', 'border:1px solid black', 'ok'],
+  ['展开四边框', expanded, 'border:1px solid black', 'ok'],
+  ['彩色四边框', '', 'border:1px solid rgb(80, 90, 110)', 'ok'],
+  ['只有上边框', expanded, 'border-top:1px solid black', 'bare'],
+  ['全透明边框', expanded, 'border:1px solid transparent', 'bare'],
+  ['一边透明', '', 'border:1px solid red;border-left-color:transparent', 'bare'],
+  ['普通角色按钮', role + expanded, '', 'bare'],
+  ['已展开角色按钮', role + 'aria-expanded="true"', '', 'bare'],
+  ['Base UI 角色手风琴', role + expanded + base, '', 'ok'],
+  ['Radix 角色手风琴', role + 'aria-expanded="true"' + radix, '', 'ok'],
+  ['角色按钮缺方向', role + expanded + ' data-index="0"', '', 'bare'],
+  ['角色按钮缺列表标记', role + expanded + ' data-orientation="vertical"', '', 'bare'],
+  ['角色按钮缺展开状态', role + radix, '', 'bare'],
+];
+
+async function run() {
+  let src = window.__PAGE_CHECK_SRC__;
+  if (!src) {
+    const response = await fetch('./page-check.js', { cache: 'no-store' });
+    if (!response.ok) throw new Error('无法载入检查器，HTTP ' + response.status);
+    src = await response.text();
+  }
+
+  const failures = [];
+  for (const [title, attrs, style, expected] of cases) {
+    const tag = attrs.includes('role=') ? 'div' : 'button';
+    sample.innerHTML = '<' + tag + ' ' + attrs + ' style="' + style + '">展开更多</' + tag + '>';
+    const lines = (await window.eval(src)).split('\n');
+    const surface = lines.filter(s => /^(✓ 按钮外观|✗ 带字的按钮没有底色或边框)：/.test(s));
+    const color = lines.filter(s => /^(✓ 主按钮颜色|✗ 主按钮是黑的)：/.test(s));
+    const matches = (result, bad) => result.length === 1 && (bad
+      ? result[0].startsWith('✗') && result[0].includes('展开更多')
+      : result[0].startsWith('✓'));
+    if (!matches(surface, expected === 'bare') || !matches(color, expected === 'black')) {
+      failures.push(title + '　' + [...surface, ...color].join(' / '));
+    }
+  }
+  sample.replaceChildren();
+  document.getElementById('errors').textContent = failures.join('\n');
+  summary.textContent = '共 ' + cases.length + ' 项，失败 ' + failures.length + ' 项';
+  summary.dataset.result = failures.length ? 'fail' : 'pass';
+}
+
+run().catch(error => {
+  summary.textContent = '检查中断。' + error.message;
+  summary.dataset.result = 'error';
+});
+</script>
+</html>
