@@ -1,0 +1,72 @@
+<!doctype html>
+<!-- 第 4 项。通过本地静态服务打开，或在页面加载前注入 window.__PAGE_CHECK_SRC__。 -->
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>冻结表头边缘命中回归</title>
+<style>
+  body { font: 14px/1.5 system-ui; margin: 24px; }
+  #box { width: 260px; height: 120px; border: 1px solid #ddd; overflow: auto; }
+  table { table-layout: fixed; width: 240px; border-collapse: collapse; }
+  th { position: sticky; top: 0; padding: 0; height: 32px; background: #eee; }
+  /* 首格最后一个采样点距右边仅 0.75px，可能命中紧邻的下一格。 */
+  th:first-child { width: 140.75px; }
+  th:last-child { z-index: 2; }
+  td { height: 420px; }
+  span { position: absolute; inset: 0; background: #eee; }
+  .overlap th:last-child { transform: translateX(-24px); }
+  .overflow span { left: -24px; }
+  pre { white-space: pre-wrap; }
+</style>
+<main>
+  <div id="box">
+    <table>
+      <thead><tr><th>名称</th><th>状态</th></tr></thead>
+      <tbody><tr><td>项目</td><td>正常</td></tr></tbody>
+    </table>
+  </div>
+  <p id="summary">正在检查冻结表头</p>
+  <pre id="errors"></pre>
+</main>
+<script>
+const summary = document.getElementById('summary');
+const box = document.getElementById('box');
+const cases = [
+  ['相邻表头', 'adjacent', false, null],
+  ['内嵌文字与边缘齐平', 'flush', true, null],
+  ['表头重叠', 'overlap', false, 'th 被 th 盖住'],
+  ['相邻子元素向外伸出', 'overflow', true, 'th 被 span 盖住'],
+];
+
+async function run() {
+  let src = window.__PAGE_CHECK_SRC__;
+  if (!src) {
+    const response = await fetch('./page-check.js', { cache: 'no-store' });
+    if (!response.ok) throw new Error('无法载入检查器，HTTP ' + response.status);
+    src = await response.text();
+  }
+
+  const failures = [];
+  for (const [title, mode, nested, expected] of cases) {
+    box.className = mode;
+    box.querySelector('th:last-child').innerHTML = nested ? '<span>状态</span>' : '状态';
+    box.scrollTop = 13;
+    const lines = (await window.eval(src)).split('\n').filter(s => /^[✓✗] 固定表头被盖：/.test(s));
+    const ok = lines.length === 1 && (expected
+      ? lines[0].startsWith('✗') && lines[0].includes(expected)
+      : lines[0].startsWith('✓'));
+    if (!ok || box.scrollTop !== 13) {
+      failures.push(title + '　' + lines.join(' / ') + '　滚动位置 ' + box.scrollTop);
+    }
+  }
+  document.getElementById('errors').textContent = failures.join('\n');
+  summary.textContent = '共 ' + cases.length + ' 项，失败 ' + failures.length + ' 项';
+  summary.dataset.result = failures.length ? 'fail' : 'pass';
+}
+
+run().catch(error => {
+  summary.textContent = '检查中断。' + error.message;
+  summary.dataset.result = 'error';
+});
+</script>
+</html>

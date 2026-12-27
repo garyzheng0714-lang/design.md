@@ -162,6 +162,11 @@
           if (!hit || hit === sc || st.contains(hit) || !sc.contains(hit) || paintsNothing(hit)) continue;
           const over = frozenBy(hit);
           if (over && !atTop(st) && atTop(over)) continue;
+          // 像素取整可能命中隔壁表头。量实际命中的元素，伸过边界的子元素仍算遮挡。
+          if (st.tagName === 'TH' && over?.tagName === 'TH' && st.parentElement === over.parentElement) {
+            const box = hit.getBoundingClientRect();
+            if (box.left >= r.right || box.right <= r.left) continue;
+          }
           covered.push(`${name(st)} 被 ${name(hit)} 盖住`); break;
         }
       }
