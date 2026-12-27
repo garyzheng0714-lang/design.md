@@ -1,17 +1,18 @@
 <!doctype html>
 <!-- page-check.js 第 51 项（单行控件内容垂直居中）的自动回归测试页。
      2026-12-22 FBIF-排版工具 账号下拉框因 inline-flex + vertical-align: middle 偏下 1.31px。
-     覆盖：旧版 inline-flex+vertical-align:middle 必报 ✗、图标手调偏下/偏上必报 ✗、文字偏下必报 ✗、按钮图文中线错位必报 ✗；
-     以及修复后 flex 居中下拉框、纯文字下拉框、下划线输入框、按钮、标签、多行卡片跳过、隐藏元素跳过均须 ✓。 -->
-<html lang="zh-CN"><head><meta charset="utf-8"><style>
+     从本地静态服务打开，或在加载前注入 window.__PAGE_CHECK_SRC__。单行样例必须明确报错或通过，多行样例必须明确未测。 -->
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>单行控件居中回归</title><style>
 body{font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;margin:16px;background:#fff;color:#111}
-table{border-collapse:collapse;width:100%;font-size:13px}
-th,td{border:1px solid #e5e7eb;padding:6px 8px;text-align:left;vertical-align:top}
-th{background:#f8fafc}
-.ok{color:#15803d;font-weight:600}.bad{color:#b91c1c;font-weight:600}
-#stage iframe{border:1px solid #e5e7eb;display:block;margin-top:12px}
+main{max-width:720px;margin:auto;overflow-wrap:anywhere}
+h1{font-size:18px}
+ol{padding-left:2em}
+li{margin-bottom:8px}
+.bad{color:#b91c1c;font-weight:600}
+iframe{position:fixed;inset:0;width:390px;height:280px;opacity:0;pointer-events:none;border:0}
 </style></head><body>
-<div id="app"></div>
+<main><h1>单行控件居中回归</h1><p id="summary" role="status">检查中</p><ol id="results"></ol></main>
 <script>
 const baseCss = `
 *{box-sizing:border-box}
@@ -31,7 +32,7 @@ const iconSvg = `<svg width="14" height="14" viewBox="0 0 16 16"><circle cx="8" 
 const CASES = [
   {
     id: 'buggy-select-inline-flex-middle',
-    title: '旧版账号下拉（inline-flex + vertical-align: middle）图标偏下 1.31px 必须拦截',
+    title: '旧版账号下拉框图标偏下 1.31px',
     expect: 'fail',
     html: doc(
       `.ed-account{display:inline-flex;align-items:center;gap:8px;vertical-align:middle}`,
@@ -40,7 +41,7 @@ const CASES = [
   },
   {
     id: 'fixed-select-flex-center',
-    title: '修复后账号下拉（display: flex; align-items: center; height: 100%）必须通过',
+    title: '修复后的账号下拉框图文居中',
     expect: 'pass',
     html: doc(
       `.ed-account{display:flex;align-items:center;gap:8px;height:100%;width:100%}.ed-account-name{line-height:20px}`,
@@ -49,7 +50,7 @@ const CASES = [
   },
   {
     id: 'fixed-select-plain-text',
-    title: '纯文字下拉框居中必须通过',
+    title: '纯文字下拉框居中',
     expect: 'pass',
     html: doc(
       ``,
@@ -58,7 +59,7 @@ const CASES = [
   },
   {
     id: 'buggy-button-icon-offset',
-    title: '按钮内图标下移 2px 必须拦截',
+    title: '按钮图标下移 2px',
     expect: 'fail',
     html: doc(
       `button svg{margin-top:4px}`,
@@ -67,7 +68,7 @@ const CASES = [
   },
   {
     id: 'fixed-button-ok',
-    title: '正常居中按钮必须通过',
+    title: '按钮图文居中',
     expect: 'pass',
     html: doc(
       ``,
@@ -76,7 +77,7 @@ const CASES = [
   },
   {
     id: 'buggy-tag-text-offset',
-    title: '标签文字偏下 3px 必须拦截',
+    title: '标签文字偏下',
     expect: 'fail',
     html: doc(
       `.lark-tag{align-items:flex-start;padding-top:6px}`,
@@ -85,7 +86,7 @@ const CASES = [
   },
   {
     id: 'buggy-dropdown-item-offset',
-    title: '下拉选项行内头像偏下 2px 必须拦截',
+    title: '下拉选项头像偏下',
     expect: 'fail',
     html: doc(
       `.lark-select__list__item{align-items:flex-start}.lark-select__list__item .lark-avatar{margin-top:5px}`,
@@ -94,8 +95,8 @@ const CASES = [
   },
   {
     id: 'multiline-option-skipped',
-    title: '双行选人选项（姓名+部门）跳过单行居中判定，不误报',
-    expect: 'pass',
+    title: '双行选项跳过单行检查',
+    expect: 'untested',
     html: doc(
       `[role="option"]{display:flex;align-items:center;gap:8px;width:240px;height:44px;padding:4px 8px}`,
       `<div role="option"><span class="lark-avatar"></span><div><div style="line-height:18px">编辑张三</div><div style="font-size:12px;line-height:16px">内容部</div></div></div>`,
@@ -104,5 +105,92 @@ const CASES = [
 ];
 
 window.__CASES__ = CASES;
+
+const expected = {
+  pass: /^✓ 单行控件垂直居中：量了 [1-9]\d* 个单行控件/,
+  fail: /^✗ 单行控件内容未垂直居中：[1-9]\d* 处/,
+  untested: /^– 单行控件垂直居中：(?:这页没量到单行控件，)?未测$/,
+};
+
+function judgeReport(report, expect) {
+  // 每个样例只有一份文档。第 51 项会把多处违规汇总在同一行。
+  const lines = String(report).split('\n').map(s => s.trim())
+    .filter(s => /^[✓✗–] 单行控件(?:内容未)?垂直居中：/.test(s));
+  if (!lines.length) return { ok: false, detail: '缺少第 51 项结果' };
+  if (lines.length > 1) return { ok: false, detail: `第 51 项返回了 ${lines.length} 条结果。${lines.join(' / ')}` };
+  return { ok: expected[expect].test(lines[0]), detail: lines[0] };
+}
+
+function testReportParsing() {
+  const pass = '✓ 单行控件垂直居中：量了 1 个单行控件';
+  const fail = '✗ 单行控件内容未垂直居中：1 处';
+  const skip = '– 单行控件垂直居中：未测';
+  const many = '✗ 单行控件内容未垂直居中：2 处，例：甲；乙';
+  for (const [expect, report, ok] of [
+    ['untested', `${skip}\n${fail}`, false],
+    ['untested', `${fail}\n${skip}`, false],
+    ['pass', `${pass}\n${fail}`, false],
+    ['pass', `${fail}\n${pass}`, false],
+    ['pass', `${pass}\n${pass}`, false],
+    ['untested', `${skip}\r\n${skip}`, false],
+    ['fail', `${fail}\n${fail}`, false],
+    ['fail', `${fail}\n${many}`, false],
+    ['fail', `${many}\n${fail}`, false],
+    ['fail', many, true],
+    ['pass', '✓ 单行控件垂直居中：', false],
+    ['pass', '✓ 单行控件垂直居中：量了 0 个单行控件', false],
+    ['fail', '✗ 单行控件内容未垂直居中：0 处', false],
+  ]) {
+    if (judgeReport(report, expect).ok !== ok) throw new Error(`报告判定自检失败。${report}`);
+  }
+}
+
+async function checkCase(c, src) {
+  const frame = document.createElement('iframe');
+  frame.inert = true;
+  const loaded = new Promise(resolve => frame.onload = resolve);
+  frame.srcdoc = c.html;
+  document.body.append(frame);
+  try {
+    await loaded;
+    return judgeReport(await frame.contentWindow.eval(src), c.expect);
+  } finally {
+    frame.remove();
+  }
+}
+
+async function run() {
+  testReportParsing();
+  if (!CASES.length) throw new Error('没有测试样例');
+  let src = window.__PAGE_CHECK_SRC__;
+  if (!src) {
+    if (location.protocol === 'file:') throw new Error('请通过本地静态服务打开本页，或在加载前注入 page-check.js。');
+    const response = await fetch('./page-check.js', { cache: 'no-store' });
+    if (!response.ok) throw new Error(`page-check.js HTTP ${response.status}`);
+    src = await response.text();
+  }
+  let failures = 0;
+  for (const c of CASES) {
+    const { ok, detail } = await checkCase(c, src);
+    const row = document.createElement('li');
+    row.dataset.case = c.id;
+    row.textContent = `${c.title}　${ok ? '符合预期' : '失败'}`;
+    if (!ok) {
+      failures++;
+      row.className = 'bad';
+      row.textContent += '。' + detail;
+    }
+    document.getElementById('results').append(row);
+  }
+  summary.textContent = `共 ${CASES.length} 项，失败 ${failures} 项`;
+  summary.dataset.result = failures ? 'fail' : 'pass';
+}
+
+const summary = document.getElementById('summary');
+run().catch(error => {
+  summary.className = 'bad';
+  summary.textContent = `检查中断。${error.message}`;
+  summary.dataset.result = 'error';
+});
 </script>
 </body></html>
