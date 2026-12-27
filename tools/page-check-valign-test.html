@@ -107,10 +107,43 @@ const CASES = [
 window.__CASES__ = CASES;
 
 const expected = {
-  pass: /^✓ 单行控件垂直居中：/,
-  fail: /^✗ 单行控件内容未垂直居中：/,
-  untested: /^– 单行控件垂直居中：.*未测/,
+  pass: /^✓ 单行控件垂直居中：量了 [1-9]\d* 个单行控件/,
+  fail: /^✗ 单行控件内容未垂直居中：[1-9]\d* 处/,
+  untested: /^– 单行控件垂直居中：(?:这页没量到单行控件，)?未测$/,
 };
+
+function judgeReport(report, expect) {
+  // 每个样例只有一份文档。第 51 项会把多处违规汇总在同一行。
+  const lines = String(report).split('\n').map(s => s.trim())
+    .filter(s => /^[✓✗–] 单行控件(?:内容未)?垂直居中：/.test(s));
+  if (!lines.length) return { ok: false, detail: '缺少第 51 项结果' };
+  if (lines.length > 1) return { ok: false, detail: `第 51 项返回了 ${lines.length} 条结果。${lines.join(' / ')}` };
+  return { ok: expected[expect].test(lines[0]), detail: lines[0] };
+}
+
+function testReportParsing() {
+  const pass = '✓ 单行控件垂直居中：量了 1 个单行控件';
+  const fail = '✗ 单行控件内容未垂直居中：1 处';
+  const skip = '– 单行控件垂直居中：未测';
+  const many = '✗ 单行控件内容未垂直居中：2 处，例：甲；乙';
+  for (const [expect, report, ok] of [
+    ['untested', `${skip}\n${fail}`, false],
+    ['untested', `${fail}\n${skip}`, false],
+    ['pass', `${pass}\n${fail}`, false],
+    ['pass', `${fail}\n${pass}`, false],
+    ['pass', `${pass}\n${pass}`, false],
+    ['untested', `${skip}\r\n${skip}`, false],
+    ['fail', `${fail}\n${fail}`, false],
+    ['fail', `${fail}\n${many}`, false],
+    ['fail', `${many}\n${fail}`, false],
+    ['fail', many, true],
+    ['pass', '✓ 单行控件垂直居中：', false],
+    ['pass', '✓ 单行控件垂直居中：量了 0 个单行控件', false],
+    ['fail', '✗ 单行控件内容未垂直居中：0 处', false],
+  ]) {
+    if (judgeReport(report, expect).ok !== ok) throw new Error(`报告判定自检失败。${report}`);
+  }
+}
 
 async function checkCase(c, src) {
   const frame = document.createElement('iframe');
@@ -120,14 +153,14 @@ async function checkCase(c, src) {
   document.body.append(frame);
   try {
     await loaded;
-    const report = await frame.contentWindow.eval(src);
-    return String(report).split('\n').find(s => /^[✓✗–] 单行控件(?:内容未)?垂直居中：/.test(s));
+    return judgeReport(await frame.contentWindow.eval(src), c.expect);
   } finally {
     frame.remove();
   }
 }
 
 async function run() {
+  testReportParsing();
   if (!CASES.length) throw new Error('没有测试样例');
   let src = window.__PAGE_CHECK_SRC__;
   if (!src) {
@@ -138,15 +171,14 @@ async function run() {
   }
   let failures = 0;
   for (const c of CASES) {
-    const line = await checkCase(c, src);
-    const ok = expected[c.expect].test(line);
+    const { ok, detail } = await checkCase(c, src);
     const row = document.createElement('li');
     row.dataset.case = c.id;
     row.textContent = `${c.title}　${ok ? '符合预期' : '失败'}`;
     if (!ok) {
       failures++;
       row.className = 'bad';
-      row.textContent += '。' + (line || '缺少第 51 项结果');
+      row.textContent += '。' + detail;
     }
     document.getElementById('results').append(row);
   }
