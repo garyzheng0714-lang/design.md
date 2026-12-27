@@ -42,6 +42,10 @@
     return state;
   };
   const r1 = x => Math.round(x * 10) / 10;
+  const sameSample = (a, b) => {
+    for (let j = 0; j < 7; j++) if (a[j] !== b[j]) return false;
+    return true;
+  };
   const report = (state, { px = 2, spike = 1.8 } = {}) => {
     stopState(state);
     const { frames, selectors } = state;
@@ -61,6 +65,8 @@
       for (let i = 1; i < v.length; i++) {
         const t = Math.round(T[i]), cur = v[i], prev = v[i - 1];
         if (!cur || !prev) { if (cur !== prev) jumps.push(`${sel} 在 ${t}ms ${cur ? '冒出来' : '没了'}`); continue; }
+        // 静止帧仍参与掉帧统计和相邻帧判断。px 为 0 时，零位移也能命中阈值。
+        if (px > 0 && sameSample(cur, prev)) continue;
         const hit = (what, d) => jumps.push(`${sel} 的${what}在 ${t}ms 一帧${d > 0 ? '+' : ''}${r1(d)}px`);
         const stillAround = j => still(i - 1, j) && still(i + 1, j);
         // 版面宽高
@@ -99,15 +105,16 @@
         }
         // 滑动中途与边缘（起步、第 2 帧、倒数第 2 帧、收尾）一帧突快：按实际帧长折算，用有上限的邻帧走势避开正常缓动与弹簧
         for (const [j, what] of [[1, '高度'], [4, '宽度'], [0, '上下位置'], [3, '左右位置']]) {
-          const d = speed(i, j), p = speed(i - 1, j), pp = speed(i - 2, j), n = speed(i + 1, j), nn = speed(i + 2, j);
-          if (d === null) continue;
+          const d = speed(i, j);
+          if (!(d > 3)) continue;
+          const p = speed(i - 1, j), pp = speed(i - 2, j), n = speed(i + 1, j), nn = speed(i + 2, j);
           const mP = p !== null && p > 0.5, mPP = pp !== null && pp > 0.5;
           const mN = n !== null && n > 0.5, mNN = nn !== null && nn > 0.5;
           if (mP && mN && (mPP || mNN)) {
             const edgeTrend = mPP && mNN ? 1 : (mNN ? trend(n, nn) : trend(p, pp));
-            if (d > (mPP && mNN ? 3 : 8 + 1e-6) && d > spike * Math.max(p, n) * edgeTrend) jumps.push(`${sel} 的${what}在 ${t}ms 滑动中途一帧突快：走了 ${r1(step(i, j))}px，前后两帧 ${r1(step(i - 1, j))}、${r1(step(i + 1, j))}px（帧长正常，多半是版面跳了，对着录屏确认）`);
+            if (((mPP && mNN) || d > 8 + 1e-6) && d > spike * Math.max(p, n) * edgeTrend) jumps.push(`${sel} 的${what}在 ${t}ms 滑动中途一帧突快：走了 ${r1(step(i, j))}px，前后两帧 ${r1(step(i - 1, j))}、${r1(step(i + 1, j))}px（帧长正常，多半是版面跳了，对着录屏确认）`);
           } else if (stillObs(i + 1, j) && mP && mPP) {
-            if (d > 3 && d > spike * Math.max(p, pp) && d > spike * p * trend(p, pp)) jumps.push(`${sel} 的${what}在 ${t}ms 滑动收尾一帧突快：走了 ${r1(step(i, j))}px，前两帧 ${r1(step(i - 2, j))}、${r1(step(i - 1, j))}px（帧长正常，多半是版面跳了，对着录屏确认）`);
+            if (d > spike * Math.max(p, pp) && d > spike * p * trend(p, pp)) jumps.push(`${sel} 的${what}在 ${t}ms 滑动收尾一帧突快：走了 ${r1(step(i, j))}px，前两帧 ${r1(step(i - 2, j))}、${r1(step(i - 1, j))}px（帧长正常，多半是版面跳了，对着录屏确认）`);
           } else if (stillObs(i - 1, j) && mN && mNN) {
             if (d > 8 + 1e-6 && d > spike * Math.max(n, nn) && d > spike * n * trend(n, nn)) jumps.push(`${sel} 的${what}在 ${t}ms 滑动起步一帧突快：走了 ${r1(step(i, j))}px，后两帧 ${r1(step(i + 1, j))}、${r1(step(i + 2, j))}px（帧长正常，多半是版面跳了，对着录屏确认）`);
           }
