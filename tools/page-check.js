@@ -791,7 +791,9 @@
     // 手风琴的行按钮 Fluid 不打 data-slot：Base UI 版认 aria-expanded + data-orientation + data-index，Radix 版认 aria-expanded + data-orientation + data-radix-collection-item（2026-11-29 FBIF-One-Api 换值记录：一行一条的折叠列表被报成 11 个没底色的按钮）。
     // 面包屑按 Fluid 的 data-slot 认，不只认英文的 aria-label（2026-11-25 FoodTalks-资讯订阅：面包屑起名「位置」，「微信公众号」「小食代」被报成没底色的按钮）。
     {
-      const NOT_ACTION = '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="combobox"], [aria-haspopup="listbox"], th, [data-sidebar], [data-slot="sidebar"], nav[aria-label*="readcrumb"], [data-slot="breadcrumb"], [data-slot*="accordion"], [data-slot*="tabs"], [data-slot*="toggle"], button[aria-expanded][data-orientation][data-index], button[aria-expanded][data-orientation][data-radix-collection-item]';
+      const BUTTON = 'button, [role="button"]';
+      const NOT_ACTION = '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="combobox"], [aria-haspopup="listbox"], th, [data-sidebar], [data-slot="sidebar"], nav[aria-label*="readcrumb"], [data-slot="breadcrumb"], [data-slot*="accordion"], [data-slot*="tabs"], [data-slot*="toggle"], ' +
+        `:is(${BUTTON})[aria-expanded][data-orientation]:is([data-index], [data-radix-collection-item])`;
       // rgb 的末项是蓝色分量，只有 rgba 的第四项或斜杠后面才是透明度。
       const clear = c => c === 'transparent' || /^rgba\([^)]*,\s*0\)$/.test(c) || /\/\s*0\)$/.test(c);
       const shows = el => { const r = el.getBoundingClientRect(); return r.width > 2 && r.height > 2 && el.checkVisibility(); };
@@ -800,7 +802,7 @@
       // 底色铺在紧裹着按钮、和它一样大的外层也算（2026-11-25 FoodTalks-资讯订阅：Fluid DatePicker 只有 outline 和 ghost，日期按钮的灰底铺在它外面那层，被报成没底色）；比按钮大的外层（一整条灰底工具栏）不算
       // 几颗按钮并成一颗胶囊、共用外面一层底色（日期和它的「×」）也算：那层里只有按钮、正好裹着它们不留边；一整条灰底工具栏有内边距或别的字，照样不算（2026-11-25 FoodTalks-资讯订阅 栏头日期并成一颗后被报没底色）
       const same = (q, r) => Math.abs(q.left - r.left) <= 1 && Math.abs(q.top - r.top) <= 1 && Math.abs(q.right - r.right) <= 1 && Math.abs(q.bottom - r.bottom) <= 1;
-      const group = p => { const kids = [...p.children].filter(shows); if (kids.length < 2 || !kids.every(k => k.matches('button, [role="button"]') || (k.querySelector('button, [role="button"]') && !textOf(k).replace(textOf(k.querySelector('button, [role="button"]')), '')))) return false; const u = kids.map(k => k.getBoundingClientRect()); return same(p.getBoundingClientRect(), { left: Math.min(...u.map(r => r.left)), top: Math.min(...u.map(r => r.top)), right: Math.max(...u.map(r => r.right)), bottom: Math.max(...u.map(r => r.bottom)) }); };
+      const group = p => { const kids = [...p.children].filter(shows); if (kids.length < 2 || !kids.every(k => k.matches(BUTTON) || (k.querySelector(BUTTON) && !textOf(k).replace(textOf(k.querySelector(BUTTON)), '')))) return false; const u = kids.map(k => k.getBoundingClientRect()); return same(p.getBoundingClientRect(), { left: Math.min(...u.map(r => r.left)), top: Math.min(...u.map(r => r.top)), right: Math.max(...u.map(r => r.right)), bottom: Math.max(...u.map(r => r.bottom)) }); };
       const wraps = b => { const r = b.getBoundingClientRect(), up = []; for (let p = b.parentElement; p && p !== doc.body; p = p.parentElement) { if (!same(p.getBoundingClientRect(), r)) { if (group(p)) up.push(p); break; } up.push(p); } return up; };
       const ACTION_VERB = /(?:上传|下载|打印|新建|新增|添加|创建|编辑|修改|提交|保存|确认|确定|完成|删除|移除|移出|发送|撤回|撤销|导入|导出|关联|绑定|发布|拒绝|接受|同意|通过|驳回|退回|还原|恢复|复制|分享|邀请|生成|同步|启用|停用|归档)/;
       // 真实 <a> 外链或带下划线链接不查底色；lark-design 不带 href 的 <button class="lark-button--link"> 仅在非动作词且不在上传区时放行
@@ -829,7 +831,7 @@
       const rgba = c => { pen.clearRect(0, 0, 1, 1); pen.fillStyle = '#000'; pen.fillStyle = c; pen.fillRect(0, 0, 1, 1); const [r, g, b, a] = pen.getImageData(0, 0, 1, 1).data; return { l: (r + g + b) / 3, a: a / 255 }; };
       const lightPage = clear(css(doc.body).backgroundColor) || rgba(css(doc.body).backgroundColor).l > 128;
       const bare = [], black = [];
-      for (const b of doc.querySelectorAll('button, [role="button"]')) {
+      for (const b of doc.querySelectorAll(BUTTON)) {
         if (!shows(b) || b.closest(NOT_ACTION) || b.disabled) continue;
         const t = textOf(b);
         if (!t || linky(b, t) || allowedLightLarkBtn(b, t)) continue;
@@ -849,7 +851,7 @@
         if (!shows(up)) continue;
         const dragArea = up.querySelector('.lark-upload-drag-area, .lark-attach-field__box');
         if (dragArea && shows(dragArea)) continue;
-        const trigBtns = [...up.querySelectorAll('.lark-upload-trigger button, .lark-upload-trigger [role="button"]')].filter(shows);
+        const trigBtns = [...up.querySelectorAll(`.lark-upload-trigger :is(${BUTTON})`)].filter(shows);
         if (!trigBtns.some(b => surfaceOf(b).present)) {
           badUploads.push(`「${(textOf(up.querySelector('.lark-upload-trigger') || up) || '空上传区').slice(0, 10)}」`);
         }

@@ -18,13 +18,16 @@
 const summary = document.getElementById('summary');
 const sample = document.getElementById('sample');
 const expanded = 'aria-expanded="false"';
+const role = 'role="button" ';
+const base = ' data-orientation="vertical" data-index="0"';
+const radix = ' data-orientation="vertical" data-radix-collection-item';
 // 每次只放一颗按钮，避免漏报被同页其他失败或示例数量上限掩盖。
 const cases = [
   ['普通展开', expanded, '', 'bare'],
   ['普通收起', 'aria-expanded="true"', '', 'bare'],
   ['独立动作', '', '', 'bare'],
-  ['Base UI 手风琴', expanded + ' data-orientation="vertical" data-index="0"', '', 'ok'],
-  ['Radix 手风琴', expanded + ' data-orientation="vertical" data-radix-collection-item', '', 'ok'],
+  ['Base UI 手风琴', expanded + base, '', 'ok'],
+  ['Radix 手风琴', expanded + radix, '', 'ok'],
   ['展开控件黑底', expanded, 'background:#111', 'ok'],
   ['主按钮黑底', '', 'background:#111', 'black'],
   ['纯黑底', '', 'background:rgb(0, 0, 0)', 'black'],
@@ -38,7 +41,13 @@ const cases = [
   ['只有上边框', expanded, 'border-top:1px solid black', 'bare'],
   ['全透明边框', expanded, 'border:1px solid transparent', 'bare'],
   ['一边透明', '', 'border:1px solid red;border-left-color:transparent', 'bare'],
-  ['角色按钮', 'role="button" ' + expanded, '', 'bare'],
+  ['普通角色按钮', role + expanded, '', 'bare'],
+  ['已展开角色按钮', role + 'aria-expanded="true"', '', 'bare'],
+  ['Base UI 角色手风琴', role + expanded + base, '', 'ok'],
+  ['Radix 角色手风琴', role + 'aria-expanded="true"' + radix, '', 'ok'],
+  ['角色按钮缺方向', role + expanded + ' data-index="0"', '', 'bare'],
+  ['角色按钮缺列表标记', role + expanded + ' data-orientation="vertical"', '', 'bare'],
+  ['角色按钮缺展开状态', role + radix, '', 'bare'],
 ];
 
 async function run() {
